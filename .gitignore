@@ -1,0 +1,26 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+!.env.docker.example
+secret_key.py
+
+# PHP
+vendor/
+
+# Node
+node_modules/
+frontend/dist/
+
+# Runtime uploads (see docker-compose.yml's backend storage volume --
+# these are user-uploaded at runtime, never part of the versioned app)
+backend/storage/stakeholder-engagements/
+
+# OS / editor noise
+.DS_Store
+.vscode/
+.idea/
+
+# Logs
+*.log
+logs/

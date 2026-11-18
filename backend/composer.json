@@ -1,0 +1,13 @@
+{
+  "name": "schiss/training-v2-api",
+  "description": "Core PHP REST API for SCHISS Training v2",
+  "type": "project",
+  "require": {
+    "php": "^8.2"
+  },
+  "autoload": {
+    "psr-4": {
+      "App\\": "src/"
+    }
+  }
+}
