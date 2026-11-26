@@ -23,11 +23,11 @@ function milestoneCell(kind, milestone) {
   switch (kind) {
     case 'prereading':
       return milestone.state === 'done' ? (
-        <Cell tone="done" icon="check" title="Acknowledged" />
+        <Cell tone="done" text={milestone.quiz_score !== null && milestone.quiz_score !== undefined ? `${Math.round(milestone.quiz_score)}` : undefined} icon={milestone.quiz_score !== null && milestone.quiz_score !== undefined ? undefined : 'check'} title={milestone.quiz_score !== null && milestone.quiz_score !== undefined ? `Pre-reading confirmed · quiz ${milestone.quiz_score}%` : 'Pre-reading confirmed'} />
       ) : milestone.state === 'not_required' ? (
         <Cell tone="na" text="–" title="No pre-reading" />
       ) : (
-        <Cell tone={milestone.opened > 0 ? 'pending' : 'none'} text={`${milestone.opened}/${milestone.total}`} title={`${milestone.opened} of ${milestone.total} opened, not acknowledged`} />
+        <Cell tone={(milestone.mandatory_opened ?? milestone.opened) > 0 ? 'pending' : 'none'} text={`${milestone.mandatory_opened ?? milestone.opened}/${milestone.mandatory_total ?? milestone.total}`} title={`${milestone.mandatory_opened ?? 0} of ${milestone.mandatory_total ?? 0} mandatory files downloaded${milestone.quiz_state === 'available' ? ' · quiz not taken yet' : ''}`} />
       );
     case 'pre_test':
       return milestone.state === 'done' ? (

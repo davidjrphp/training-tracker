@@ -53,7 +53,7 @@ export function PortalTestPage() {
         setAnswers(draft?.answers || {});
         setQueued(Boolean(draft?.queued));
         setForm(data);
-        document.title = `${stage === 'pre' ? 'Pre-test' : 'Post-test'} · Healthy Learners`;
+        document.title = `${stage === 'prereading' ? 'Pre-reading quiz' : stage === 'pre' ? 'Pre-test' : 'Post-test'} · Healthy Learners`;
       })
       .catch((error) => active && setLoadError(error));
 
@@ -175,12 +175,12 @@ export function PortalTestPage() {
   if (result) {
     const passed = result.passed;
     const pct = result.percentage_score;
-    const ringColor = stage === 'pre' ? 'var(--sky-500)' : passed ? 'var(--green-600)' : 'var(--amber-500)';
+    const ringColor = stage === 'post' ? (passed ? 'var(--green-600)' : 'var(--amber-500)') : 'var(--sky-500)';
 
     return (
       <Card>
         <div className="stack center" style={{ justifyItems: 'center' }}>
-          <span className="kicker">{stage === 'pre' ? 'Pre-test submitted' : `Post-test · attempt ${result.attempt_number}`}</span>
+          <span className="kicker">{stage === 'prereading' ? 'Pre-reading quiz submitted' : stage === 'pre' ? 'Pre-test submitted' : `Post-test · attempt ${result.attempt_number}`}</span>
           <div className="score-ring" style={{ background: `conic-gradient(${ringColor} ${pct * 3.6}deg, var(--surface-3) 0)` }}>
             <div>
               <span>
@@ -189,9 +189,11 @@ export function PortalTestPage() {
               </span>
             </div>
           </div>
-          <h2>{stage === 'pre' ? 'Thank you! Your baseline is recorded.' : passed ? 'Congratulations, you passed!' : 'Not quite there yet'}</h2>
+          <h2>{stage === 'prereading' ? 'Thank you! Your pre-reading is confirmed.' : stage === 'pre' ? 'Thank you! Your baseline is recorded.' : passed ? 'Congratulations, you passed!' : 'Not quite there yet'}</h2>
           <p className="muted" style={{ maxWidth: 460 }}>
-            {stage === 'pre'
+            {stage === 'prereading'
+              ? 'Your facilitator can see that you downloaded the materials and completed this quiz. Keep the materials for the training.'
+              : stage === 'pre'
               ? 'This score shows what you knew before the training. You will see your progress in the post-test.'
               : passed
                 ? 'Your evaluations are now open. Complete them to unlock your certificate.'

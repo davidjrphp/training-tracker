@@ -130,6 +130,7 @@ export const QUESTION_TYPE_LABELS = {
 
 export const TEMPLATE_KIND_LABELS = {
   knowledge_test: 'Knowledge test',
+  prereading_quiz: 'Pre-reading quiz',
   trainer_evaluation: 'Trainer evaluation',
   training_evaluation: 'Training evaluation',
 };

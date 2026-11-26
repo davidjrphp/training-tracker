@@ -6,6 +6,8 @@ import { ATTENDANCE_META, formatDate, formatDateRange, formatDateTime, formatPer
 import { Badge, Button, ErrorState, Icon, Loading, Notice, ProgressBar, StatusBadge, useToast } from '../../shared/ui/index.jsx';
 import { usePortal } from './PortalLayout.jsx';
 
+const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api/v1';
+
 function Step({ state, icon, title, badge, children }) {
   const done = state === 'done';
 
@@ -166,29 +168,78 @@ export function PortalEnrolmentPage() {
             state={stepState('prereading', m.prereading.state === 'done')}
             icon="book"
             title="Pre-reading"
-            badge={m.prereading.state === 'done' ? <Badge tone="green">Confirmed {formatShortDate(m.prereading.acknowledged_at)}</Badge> : <Badge tone="amber">{`${m.prereading.opened}/${m.prereading.total} opened`}</Badge>}
+            badge={
+              m.prereading.state === 'done' ? (
+                <Badge tone="green">
+                  Confirmed {formatShortDate(m.prereading.acknowledged_at)}
+                  {m.prereading.quiz_score !== null && m.prereading.quiz_score !== undefined ? ` · quiz ${formatPercent(m.prereading.quiz_score)}` : ''}
+                </Badge>
+              ) : (
+                <Badge tone="amber">{`${m.prereading.mandatory_opened ?? 0}/${m.prereading.mandatory_total ?? 0} downloaded`}</Badge>
+              )
+            }
           >
-            <div className="stack-sm">
-              {resources.map((resource) => (
-                <a
-                  key={resource.id}
-                  href={resource.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  onClick={() => logOpen(resource.id)}
-                  className="choice"
-                  style={{ textDecoration: 'none', color: 'inherit' }}
-                >
-                  <Icon name={resource.resource_type === 'video' ? 'video' : resource.resource_type === 'folder' ? 'folder' : 'file'} size={20} />
-                  <span className="grow">
-                    {resource.title}
-                    <span className="small muted"> · {resource.is_mandatory ? 'Mandatory' : 'Optional'}</span>
-                  </span>
-                  {resource.opened ? <Icon name="checkCircle" size={18} style={{ color: 'var(--green-600)' }} /> : <Icon name="external" size={18} />}
-                </a>
-              ))}
-            </div>
             {m.prereading.state !== 'done' ? (
+              <p className="small muted">
+                Download and study these materials before Day 1 ({formatShortDate(cohort.start_date)}).
+                {m.prereading.quiz_state !== 'not_configured' ? ' When you have downloaded every mandatory file, take the short quiz to confirm your reading.' : ''}
+              </p>
+            ) : null}
+            <div className="stack-sm">
+              {resources.map((resource) =>
+                resource.has_file ? (
+                  <a
+                    key={resource.id}
+                    href={`${API_BASE}/learner/resource-file?registration_id=${id}&resource_id=${resource.id}`}
+                    download
+                    onClick={() => setTimeout(() => reload({ silent: true }), 2500)}
+                    className="choice"
+                    style={{ textDecoration: 'none', color: 'inherit' }}
+                  >
+                    <Icon name={resource.resource_type === 'video' ? 'video' : 'file'} size={20} />
+                    <span className="grow">
+                      {resource.title}
+                      <span className="small muted">
+                        {' '}
+                        · {resource.is_mandatory ? 'Mandatory' : 'Optional'}
+                        {resource.file_size ? ` · ${resource.file_size > 1048576 ? `${(resource.file_size / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(resource.file_size / 1024))} KB`}` : ''}
+                      </span>
+                    </span>
+                    {resource.opened ? <Icon name="checkCircle" size={18} style={{ color: 'var(--green-600)' }} /> : <Icon name="download" size={18} />}
+                  </a>
+                ) : (
+                  <a
+                    key={resource.id}
+                    href={resource.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    onClick={() => logOpen(resource.id)}
+                    className="choice"
+                    style={{ textDecoration: 'none', color: 'inherit' }}
+                  >
+                    <Icon name={resource.resource_type === 'folder' ? 'folder' : 'link'} size={20} />
+                    <span className="grow">
+                      {resource.title}
+                      <span className="small muted"> · {resource.is_mandatory ? 'Mandatory' : 'Optional'}</span>
+                    </span>
+                    {resource.opened ? <Icon name="checkCircle" size={18} style={{ color: 'var(--green-600)' }} /> : <Icon name="external" size={18} />}
+                  </a>
+                )
+              )}
+            </div>
+            {m.prereading.state !== 'done' && m.prereading.quiz_state !== 'not_configured' ? (
+              <div className="stack-sm">
+                <Button variant="accent" icon="play" disabled={m.prereading.quiz_state !== 'available'} onClick={() => navigate(`/learn/training/${id}/test/prereading`)}>
+                  Take the pre-reading quiz
+                </Button>
+                {m.prereading.quiz_state !== 'available' ? (
+                  <span className="field-hint">Download the {unopenedMandatory} remaining mandatory file(s) first.</span>
+                ) : (
+                  <span className="field-hint">Short quiz on the materials. Completing it confirms your pre-reading.</span>
+                )}
+              </div>
+            ) : null}
+            {m.prereading.state !== 'done' && m.prereading.quiz_state === 'not_configured' ? (
               <div className="stack-sm">
                 <label className="check">
                   <input type="checkbox" checked={ack} disabled={unopenedMandatory > 0} onChange={(e) => setAck(e.target.checked)} />

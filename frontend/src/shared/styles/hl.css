@@ -808,10 +808,15 @@ textarea {
 
 /* certificate & verification */
 .cert-preview { aspect-ratio: 1.414 / 1; width: 100%; border-radius: var(--radius); background: #fff; border: 1px solid var(--border); box-shadow: var(--shadow); position: relative; overflow: hidden; color: #0d1b33; display: grid; place-items: center; text-align: center; padding: 6% 8%; }
-.cert-preview::before { content: ''; position: absolute; inset: 10px; border: 2px solid #103880; border-radius: 6px; }
-.cert-preview::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 10px; background: linear-gradient(90deg, #103880 0 60%, #0088c8 60% 80%, #f8a000 80%); }
-.cert-preview .cert-inner { position: relative; display: grid; gap: 6px; justify-items: center; }
-.cert-preview img { width: 52px; }
+/* Zambian flag colours: green #198a00, red #de2010, black #000, orange #ef7d00 */
+.cert-preview::before { content: ''; position: absolute; inset: 10px; border: 2px solid #198a00; outline: 1px solid #ef7d00; outline-offset: -5px; border-radius: 6px; }
+.cert-preview::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 10px; background: linear-gradient(90deg, #198a00 0 70%, #de2010 70% 80%, #000 80% 90%, #ef7d00 90%); }
+.cert-ribbon-top { position: absolute; left: 0; right: 0; top: 0; height: 4px; background: linear-gradient(90deg, #198a00 0 70%, #de2010 70% 80%, #000 80% 90%, #ef7d00 90%); }
+.cert-preview .cert-inner { position: relative; display: grid; gap: 6px; justify-items: center; width: 100%; }
+.cert-emblems { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cert-preview .cert-emblems img { width: clamp(32px, 9vw, 52px); }
+.cert-authority { display: grid; gap: 1px; justify-items: center; font-size: clamp(0.5rem, 1.5vw, 0.72rem); color: #3a4a63; }
+.cert-authority strong { color: #198a00; letter-spacing: 0.06em; font-size: clamp(0.58rem, 1.8vw, 0.85rem); }
 .cert-preview .cert-title { font-family: var(--font-display); font-weight: 700; color: #103880; letter-spacing: 0.12em; font-size: clamp(0.8rem, 2.4vw, 1.05rem); }
 .cert-preview .cert-name { font-family: var(--font-display); font-weight: 700; font-size: clamp(1.1rem, 4vw, 1.8rem); color: #0d1b33; }
 .cert-preview .cert-meta { font-size: clamp(0.62rem, 1.7vw, 0.82rem); color: #3a4a63; }
@@ -848,4 +853,28 @@ textarea {
 @media (max-width: 640px) {
   .matrix td.sticky,
   .matrix th.sticky { min-width: 170px; max-width: 190px; }
+}
+
+/* ======================================================= SELF-REGISTRATION */
+.wizard-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.wizard-steps li { display: flex; align-items: center; gap: 8px; font-size: 0.82rem; font-weight: 600; color: var(--muted); padding: 10px 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); }
+.wizard-steps li span { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-3); color: var(--muted); font-size: 0.78rem; flex: none; }
+.wizard-steps li.current { border-color: var(--accent); color: var(--text); box-shadow: 0 0 0 3px var(--amber-100); }
+.wizard-steps li.current span { background: var(--accent); color: var(--accent-text); }
+.wizard-steps li.done { color: var(--green-700); }
+.wizard-steps li.done span { background: var(--green-600); color: #fff; }
+@media (max-width: 520px) { .wizard-steps li { font-size: 0.72rem; padding: 8px; } }
+.cohort-choice { align-items: flex-start; }
+.cohort-choice input { margin-top: 3px; }
+.reference-box { display: grid; gap: 4px; justify-items: center; padding: 16px 24px; border-radius: var(--radius-lg); border: 2px dashed var(--amber-400); background: var(--amber-50); }
+.reference-box strong { font-size: 1.5rem; letter-spacing: 0.06em; color: var(--text); }
+.share-box { white-space: pre-wrap; font-size: 0.88rem; line-height: 1.5; padding: 14px; border-radius: var(--radius); background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2); }
+.nav-badge { margin-left: auto; min-width: 22px; height: 20px; padding: 0 7px; border-radius: 99px; background: var(--accent); color: var(--accent-text); font-size: 0.72rem; font-weight: 800; display: inline-grid; place-items: center; }
+.file-drop { display: grid; gap: 6px; justify-items: center; text-align: center; padding: 20px; border: 2px dashed var(--border-strong); border-radius: var(--radius); background: var(--surface-2); cursor: pointer; color: var(--muted); font-size: 0.88rem; }
+.file-drop:hover, .file-drop.has-file { border-color: var(--sky-500); background: var(--sky-50); color: var(--text-2); }
+.file-drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.file-drop svg { width: 28px; height: 28px; color: var(--sky-600); }
+
+@media (max-width: 520px) {
+  .cert-preview { aspect-ratio: auto; padding: 24px 16px 28px; }
 }

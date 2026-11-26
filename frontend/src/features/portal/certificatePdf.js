@@ -27,41 +27,77 @@ export async function downloadCertificatePdf(certificate, signatories = []) {
   const W = 297;
   const H = 210;
   const navy = [16, 56, 128];
-  const sky = [0, 136, 200];
   const amber = [248, 160, 0];
   const ink = [13, 27, 51];
   const muted = [90, 104, 128];
 
+  // Zambian flag colours for the frame and edge ribbons (awarded with the Ministry of Education).
+  const flagGreen = [25, 138, 0];
+  const flagRed = [222, 32, 16];
+  const flagBlack = [0, 0, 0];
+  const flagOrange = [239, 125, 0];
+
   // Frame
   doc.setFillColor(255, 255, 255);
   doc.rect(0, 0, W, H, 'F');
-  doc.setDrawColor(...navy);
+  doc.setDrawColor(...flagGreen);
   doc.setLineWidth(1.6);
   doc.roundedRect(8, 8, W - 16, H - 16, 3, 3);
-  doc.setDrawColor(...sky);
+  doc.setDrawColor(...flagOrange);
   doc.setLineWidth(0.4);
   doc.roundedRect(11, 11, W - 22, H - 22, 2, 2);
 
-  // Brand stripe
-  doc.setFillColor(...navy);
-  doc.rect(8, H - 14, (W - 16) * 0.6, 6, 'F');
-  doc.setFillColor(...sky);
-  doc.rect(8 + (W - 16) * 0.6, H - 14, (W - 16) * 0.2, 6, 'F');
-  doc.setFillColor(...amber);
-  doc.rect(8 + (W - 16) * 0.8, H - 14, (W - 16) * 0.2, 6, 'F');
+  // Edge ribbons in the flag's proportions: green field, then the red-black-orange stripes.
+  const ribbon = (y, height) => {
+    const span = W - 16;
+    const parts = [
+      [flagGreen, 0.7],
+      [flagRed, 0.1],
+      [flagBlack, 0.1],
+      [flagOrange, 0.1],
+    ];
+    let x = 8;
 
-  // Logo
+    parts.forEach(([colour, share]) => {
+      doc.setFillColor(...colour);
+      doc.rect(x, y, span * share, height, 'F');
+      x += span * share;
+    });
+  };
+  ribbon(H - 14, 6);
+  ribbon(8, 2.2);
+
+  // Emblems: Republic of Zambia coat of arms (left) and Healthy Learners (right)
+  try {
+    const arms = await imageDataUrl('/Zambia.png');
+    doc.addImage(arms, 'PNG', 26, 15, 26, 24.4);
+  } catch {
+    /* emblem optional */
+  }
+
   try {
     const logo = await imageDataUrl('/Health-Learners-logo.png');
-    doc.addImage(logo, 'PNG', W / 2 - 13, 18, 26, 26);
+    doc.addImage(logo, 'PNG', W - 52, 14, 26, 26);
   } catch {
     /* logo optional */
   }
 
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(...ink);
+  doc.text('REPUBLIC OF ZAMBIA', W / 2, 22, { align: 'center', charSpace: 1 });
+  doc.setFontSize(13);
+  doc.setTextColor(...flagGreen);
+  doc.text('MINISTRY OF EDUCATION', W / 2, 29, { align: 'center', charSpace: 0.8 });
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(9.5);
+  doc.setTextColor(...muted);
+  doc.text('in partnership with Healthy Learners', W / 2, 35, { align: 'center' });
+
   doc.setTextColor(...navy);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(26);
-  doc.text('CERTIFICATE OF COMPLETION', W / 2, 56, { align: 'center', charSpace: 1.2 });
+  doc.text('CERTIFICATE OF COMPLETION', W / 2, 54, { align: 'center', charSpace: 1.2 });
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(12);
@@ -97,10 +133,15 @@ export async function downloadCertificatePdf(certificate, signatories = []) {
   ].filter(Boolean);
   doc.text(details, W / 2, afterTitle + 2, { align: 'center', lineHeightFactor: 1.5 });
 
-  // Signatures
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(9.5);
+  doc.setTextColor(...muted);
+  doc.text('Awarded by Healthy Learners in conjunction with the Ministry of Education, Republic of Zambia', W / 2, afterTitle + 16, { align: 'center' });
+
+  // Signatures (up to three: e.g. Healthy Learners and Ministry of Education officials)
   const sigY = 166;
-  const sigs = signatories.length ? signatories.slice(0, 2) : [{ name: 'Authorised Signatory', title: 'Healthy Learners' }];
-  const positions = sigs.length === 1 ? [W / 2] : [W * 0.3, W * 0.56];
+  const sigs = signatories.length ? signatories.slice(0, 3) : [{ name: 'Authorised Signatory', title: 'Healthy Learners' }];
+  const positions = sigs.length === 1 ? [W / 2] : sigs.length === 2 ? [W * 0.3, W * 0.56] : [W * 0.2, W * 0.42, W * 0.64];
   sigs.forEach((sig, index) => {
     const x = positions[index];
     doc.setFont('times', 'italic');

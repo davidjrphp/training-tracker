@@ -30,7 +30,7 @@ export function PortalHomePage() {
       {enrolments.length === 0 ? (
         <Card>
           <EmptyState icon="book" title="No trainings yet">
-            When your coordinator enrols you into a training, it will appear here.
+            Trainings appear here once your registration is confirmed. <Link to="/register">Register for another training</Link>.
           </EmptyState>
         </Card>
       ) : null}

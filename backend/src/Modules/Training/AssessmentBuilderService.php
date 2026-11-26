@@ -14,7 +14,9 @@ use Throwable;
  */
 final class AssessmentBuilderService extends BaseService
 {
-    public const KINDS = ['knowledge_test', 'trainer_evaluation', 'training_evaluation'];
+    public const KINDS = ['knowledge_test', 'prereading_quiz', 'trainer_evaluation', 'training_evaluation'];
+    /** Kinds that are auto-graded tests (scored, answer key required). */
+    public const GRADED_KINDS = ['knowledge_test', 'prereading_quiz'];
     public const TEST_TYPES = ['single_choice', 'multi_choice', 'boolean', 'short_answer'];
     public const EVALUATION_TYPES = ['likert', 'stars', 'single_choice', 'multi_choice', 'text'];
 
@@ -36,7 +38,7 @@ final class AssessmentBuilderService extends BaseService
              FROM assessment_templates t
              LEFT JOIN training_programs tp ON tp.id = t.program_id
              WHERE t.kind <> 'legacy'
-             ORDER BY t.is_active DESC, FIELD(t.kind, 'knowledge_test', 'trainer_evaluation', 'training_evaluation'), t.name"
+             ORDER BY t.is_active DESC, FIELD(t.kind, 'knowledge_test', 'prereading_quiz', 'trainer_evaluation', 'training_evaluation'), t.name"
         );
 
         $programs = $this->fetchAll(
@@ -61,7 +63,7 @@ final class AssessmentBuilderService extends BaseService
                 'attempt_count' => (int) $this->fetchValue('SELECT COUNT(*) FROM assessment_attempts WHERE template_id = :id AND deleted_at IS NULL', ['id' => $template['id']]),
             ],
             'questions' => $this->questions((int) $template['id'], true),
-            'allowed_types' => $template['kind'] === 'knowledge_test' ? self::TEST_TYPES : self::EVALUATION_TYPES,
+            'allowed_types' => in_array($template['kind'], self::GRADED_KINDS, true) ? self::TEST_TYPES : self::EVALUATION_TYPES,
         ]);
     }
 
@@ -95,8 +97,8 @@ final class AssessmentBuilderService extends BaseService
 
         $data['description'] = $data['description'] !== '' ? $data['description'] : null;
         $data['instructions'] = $data['instructions'] !== '' ? $data['instructions'] : null;
-        $data['category'] = $data['kind'] === 'knowledge_test' ? 'test' : 'evaluation';
-        $data['scoring_method'] = $data['kind'] === 'knowledge_test' ? 'auto' : 'none';
+        $data['category'] = in_array($data['kind'], self::GRADED_KINDS, true) ? 'test' : 'evaluation';
+        $data['scoring_method'] = in_array($data['kind'], self::GRADED_KINDS, true) ? 'auto' : 'none';
 
         if ($existing !== null) {
             $this->execute(
@@ -185,7 +187,7 @@ final class AssessmentBuilderService extends BaseService
         $user = $this->access->require($request, Access::MANAGERS);
         $template = $this->requireTemplate($this->intInput($request, 'template_id'));
         $id = $this->intInput($request, 'id');
-        $isTest = $template['kind'] === 'knowledge_test';
+        $isTest = in_array($template['kind'], self::GRADED_KINDS, true);
         $type = $request->string('question_type');
         $text = $request->string('question_text');
         $errors = [];

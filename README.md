@@ -31,22 +31,36 @@ spreadsheets. Requirements: [`docs/Healthy_Learners_Training_Tracking_System_SRS
 | Persona (role code) | Can do |
 |---|---|
 | **System Administrator** (`admin`) | Everything below, plus user provisioning and roles, school master data, and the audit trail. |
-| **Training Coordinator / M&E Officer** (`coordinator`) | Create and schedule cohorts, attach pre-reading, enrol learners, build tests and evaluation forms, view the M&E dashboard, export reports. |
-| **Trainer / Facilitator** (`trainer`) | Only their assigned cohorts: rosters, daily roll call, self check-in PIN/QR, verification, aggregated results, and their own anonymised evaluation summary. |
-| **Learner** (no account) | Learner portal at `/learn`: sign in with **Learner ID + NRC**, open pre-reading, check in, take tests, give feedback, download the certificate. |
+| **Training Coordinator / M&E Officer** (`coordinator`) | Create and schedule cohorts, upload pre-reading, confirm registrations or enrol learners directly, build tests, quizzes and evaluation forms, view the M&E dashboard, export reports. |
+| **Trainer / Facilitator** (`trainer`) | Only their assigned cohorts: confirm or reject self-registrations, upload pre-reading, see who downloaded it and their quiz scores, daily roll call, self check-in PIN/QR, aggregated results, and their own anonymised evaluation summary. |
+| **Learner** (no account) | Registers at `/register`, then (once confirmed) uses the learner portal at `/learn`: sign in with **Learner ID + NRC**, download pre-reading, take the pre-reading quiz, check in, take tests, give feedback, download the certificate. |
 
 ## Learner journey
 
-1. **Enrolment.** A coordinator enrols a teacher into a cohort. A persistent Learner ID (`HL-LRN-00001`) is
-   issued once and reused across every future training.
-2. **Pre-reading.** The learner opens each mandatory link (the first click is timestamped) and confirms *"I have reviewed the pre-reading materials"*.
-3. **Pre-test.** Baseline test. It locks automatically when Day 1 instruction begins.
-4. **Daily attendance.** Facilitator roll call (present / late / absent / excused), or learner self check-in with a
+1. **Self-registration.** The teacher opens `/register`, enters their province, district and school, and picks
+   from the **open** cohorts matching that location (their district first, then the rest of the province;
+   the soonest one is recommended). Registration stays open until the end of Day 1. They get a reference number
+   (`HL-REG-XXXXXX`) and can check progress at `/register/status`.
+2. **Confirmation.** A facilitator assigned to the cohort (or a coordinator/admin) reviews the registration under
+   **Registrations** and confirms or rejects it (rejections need a reason, which the learner sees). Confirming
+   creates the enrolment and issues the persistent **Learner ID** (`HL-LRN-00001`, reused across future trainings).
+   The facilitator shares the ID manually for now: the confirmation dialog has a ready-made message with
+   copy, SMS and email buttons. Automatic SMS/email delivery is planned. Coordinators can still enrol someone
+   directly (confirmed immediately).
+3. **Pre-reading.** A cohort can be published once its mandatory pre-reading files are uploaded and a
+   pre-reading quiz is selected. Publishing **at least 14 days before Day 1** is recommended so learners get two
+   weeks; for now, publishing within the last two weeks is also allowed, with a warning on the cohort page.
+   Learners download each mandatory file (every download is logged) and then take the short
+   **pre-reading quiz** (about 5 questions). Completing the quiz confirms the pre-reading whatever the score;
+   staff and facilitators see downloads and quiz scores per learner. Materials added after the deadline are
+   allowed but flagged as late.
+4. **Pre-test.** Baseline test. It locks automatically when Day 1 instruction begins.
+5. **Daily attendance.** Facilitator roll call (present / late / absent / excused), or learner self check-in with a
    daily 6-digit PIN or QR code, awaiting facilitator verification.
-5. **Post-test.** Opens on the final day once minimum attendance is met (default 80%). Auto-graded, with a
+6. **Post-test.** Opens on the final day once minimum attendance is met (default 80%). Auto-graded, with a
    configurable pass mark (75%), attempt limit (2) and time limit.
-6. **Evaluations.** Passing unlocks an anonymous trainer evaluation (one per facilitator) and a training evaluation.
-7. **Certificate.** Issued automatically the moment every rule is met. It is a branded PDF with a serial number and a QR
+7. **Evaluations.** Passing unlocks an anonymous trainer evaluation (one per facilitator) and a training evaluation.
+8. **Certificate.** Issued automatically the moment every rule is met. It is a branded PDF with a serial number and a QR
    code linking to the public verification page (`/verify/<serial>`).
 
 Status is computed live (FR-1.3): **Not started → In progress → Pending evaluation → Completed**, or
@@ -61,8 +75,8 @@ Status is computed live (FR-1.3): **Not started → In progress → Pending eval
 | FR-1.2 | Unified progress ledger per cohort | ✅ |
 | FR-1.3 | Automated completion state engine | ✅ 5 statuses + withdrawn |
 | FR-1.4 | Historical transcript | ✅ Learner profile → transcript; learner portal history |
-| FR-2.1 | External pre-reading links, mandatory/optional | ✅ |
-| FR-2.2 | First-click timestamp + acknowledgement | ✅ |
+| FR-2.1 | Pre-reading resources, mandatory/optional | ✅ Uploaded files (PDF, Office, images, MP3/MP4, max 25 MB) or external links; required to publish (14-day lead time recommended, not enforced) |
+| FR-2.2 | First-click timestamp + acknowledgement | ✅ Every download logged (first time + count); confirmation by a short pre-reading quiz, with scores visible to staff |
 | FR-3.1 | Multi-day schedules, register per day | ✅ Consecutive days, skip-weekends, or any set of dates (≤ 60) |
 | FR-3.2 | Roll call + self check-in (rotating PIN/QR) with verification | ✅ PIN valid for the day, rotatable on demand |
 | FR-3.3 | Attendance gating threshold | ✅ Gates the post-test and the certificate |
@@ -73,7 +87,7 @@ Status is computed live (FR-1.3): **Not started → In progress → Pending eval
 | FR-5.1 / 5.2 | Trainer (per facilitator) and training evaluations; Likert, stars, choice, open text | ✅ |
 | FR-5.3 | Completion flags on profile, responses without PII | ✅ Responses have no learner reference; date-only timestamps; details hidden under 3 responses |
 | FR-6.1 | Certificate gating engine | ✅ |
-| FR-6.2 | Branded PDF certificate | ✅ Generated in the browser (jsPDF); signatories from `app_settings.certificate.signatories` |
+| FR-6.2 | Branded PDF certificate | ✅ Generated in the browser (jsPDF); co-branded with the Ministry of Education (Zambian coat of arms + HL logo, flag-colour ribbons); signatories from `app_settings.certificate.signatories` |
 | FR-6.3 | Serial number + QR verification page | ✅ |
 | FR-7.1 | KPI cards | ✅ Enrolled, attendance rate, avg pre/post, knowledge gain, evaluation completion, certificates |
 | FR-7.2 | Filters: dates, province/district, school zone, programme, cohort, trainer | ✅ |
@@ -87,7 +101,7 @@ Status is computed live (FR-1.3): **Not started → In progress → Pending eval
 | NFR-2 | TLS 1.3, encryption at rest | ⚙️ Infrastructure: terminate TLS at the reverse proxy; enable MySQL/disk encryption |
 | NFR-3 | Audit trail with reason for overrides | ✅ Attendance overrides, withdrawals, cancellations and certificate revocations require a reason |
 | NFR-4 | Uptime, daily encrypted backups | ⚙️ Infrastructure |
-| §6 | SMS/email invitation on enrolment | ⏳ Deferred (no SMS provider yet); coordinators share the Learner ID |
+| §6 | Enrolment, then SMS/email invitation | ✅ Learner self-registration matched to open cohorts by location, confirmed by facilitators. ⏳ Automatic SMS/email of the Learner ID deferred; facilitators share it from the confirmation dialog |
 
 ## Tech stack and architecture
 
@@ -120,20 +134,29 @@ frontend/src/features/
 
 ## Getting started
 
-**Prerequisites:** Docker (or PHP 8.2 with `pdo_mysql`, Node 20 and MySQL 8).
+**Prerequisites:** Docker Desktop (or PHP 8.2 with `pdo_mysql`, Node 20 and MySQL 8 for non-Docker development).
 
-1. Copy the env templates and fill in real values:
+Docker Compose runs three services: `db` (MySQL 8), `api` (PHP) and `web` (Nginx).
+
+1. Create the env files and set the passwords in `.env` (`DB_PASSWORD`, `DB_ROOT_PASSWORD`):
    ```bash
-   cp backend/.env.example backend/.env
-   cp frontend/.env.example frontend/.env
    cp .env.docker.example .env
+   cp backend/.env.example backend/.env
    ```
-2. Create the database and apply **every** file in `database/migrations/` in numeric order:
+   Database settings for the API come from the root `.env`; you do not need to edit `DB_*` in `backend/.env`.
+2. Start everything:
    ```bash
-   for f in database/migrations/0*.sql; do mysql -u root -p healthy_learners_tts < "$f"; done
+   docker compose up -d --build
+   docker compose ps          # wait until all three show (healthy)
    ```
-3. *(Optional)* Load demonstration data: `php backend/bin/seed-demo.php`
-4. Start: `docker compose up -d --build`, then open `http://localhost:8083`.
+   On the **first** start MySQL runs every migration in `database/migrations/` automatically. This can take
+   ~10 minutes on Docker Desktop for Windows; later starts take seconds.
+3. Open `http://localhost:8083` (staff) or `http://localhost:8083/learn` (learners).
+4. *(Optional)* Load demonstration data: `docker compose exec api php bin/seed-demo.php`
+
+Useful commands: `docker compose logs -f api`, `docker compose down` (stop; data is kept in the `hl_tts_db_data`
+volume), `docker compose down -v` (**deletes the database** so the next start re-runs all migrations). Database
+tools can connect on `127.0.0.1:3307` with the credentials from `.env`.
 
 **Local development:** `cd backend && php -S localhost:8000 -t public public/index.php`, then
 `cd frontend && npm install && npm run dev` (Vite proxies `/api` to `VITE_BACKEND_PROXY_TARGET`).
@@ -175,7 +198,7 @@ All routes are under `/api/v1` (see [`backend/routes/api.php`](backend/routes/ap
 
 ## Database
 
-Apply migrations `001`–`019` in order on MySQL 8. Highlights:
+Apply migrations `001`–`021` in order on MySQL 8. Highlights:
 
 - `017_healthy_learners_domain.sql` covers the education domain and the cohort engine. `facilities` → schools (EMIS code, zone,
   ownership); `participants` → learners (`learner_code`); `training_events` → cohorts (schedule and rules);
@@ -183,6 +206,8 @@ Apply migrations `001`–`019` in order on MySQL 8. Highlights:
   `integration_events`; roles `admin` / `coordinator` / `trainer`.
 - `018_seed_sample_schools.sql` contains the 40 sample schools.
 - `019_seed_shn_training_materials.sql` contains the SHN programme, pre/post tests and both evaluation forms.
+- `020_self_registration_and_prereading_quiz.sql` adds `registration_requests` (self-registration awaiting confirmation), uploaded pre-reading files, the `prereading_quiz` template kind with a sample 5-question SHN pre-reading quiz, and the cohort `self_registration_open` / `published_at` settings.
+- `021_certificate_ministry_signatory.sql` makes the default certificate signatories a Healthy Learners and a Ministry of Education official (certificates are co-awarded with the Ministry; up to three signatories print).
 
 Internal table names keep their original (health-era) names to avoid churn; the mapping above is the
 vocabulary used throughout the code and UI. Legacy health data imports (old `006` and `016`) were moved to

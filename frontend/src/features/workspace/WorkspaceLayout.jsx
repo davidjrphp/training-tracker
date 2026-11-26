@@ -11,6 +11,7 @@ const NAV = [
   { to: '/app', label: 'Dashboard', icon: 'dashboard', end: true },
   { section: 'Training' },
   { to: '/app/cohorts', label: 'Cohorts', icon: 'cohorts' },
+  { to: '/app/registrations', label: 'Registrations', icon: 'userPlus', badge: 'pending' },
   { to: '/app/learners', label: 'Learners', icon: 'learner' },
   { to: '/app/assessments', label: 'Programmes & tests', icon: 'clipboard', personas: ['admin', 'coordinator'] },
   { to: '/app/reports', label: 'Reports & exports', icon: 'download' },
@@ -27,6 +28,7 @@ export function WorkspaceLayout() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [navOpen, setNavOpen] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -45,8 +47,12 @@ export function WorkspaceLayout() {
 
   useEffect(() => {
     setNavOpen(false);
+
+    if (user) {
+      api.get('/registrations/summary').then((response) => setPendingCount(response.data.pending)).catch(() => {});
+    }
     window.scrollTo({ top: 0 });
-  }, [location.pathname]);
+  }, [location.pathname, user]);
 
   const signOut = useCallback(async () => {
     try {
@@ -105,6 +111,7 @@ export function WorkspaceLayout() {
                 <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
                   <Icon name={item.icon} />
                   {item.label}
+                  {item.badge && pendingCount > 0 ? <span className="nav-badge" aria-label={`${pendingCount} pending`}>{pendingCount}</span> : null}
                 </NavLink>
               )
             )}

@@ -27,6 +27,7 @@ use App\Modules\Training\InsightsService;
 use App\Modules\Training\LearnerPortalService;
 use App\Modules\Training\LearnerService;
 use App\Modules\Training\LookupService;
+use App\Modules\Training\RegistrationService;
 use App\Modules\Training\ReportService;
 use App\Modules\Training\SchoolService;
 use App\Modules\Training\StaffUserService;
@@ -56,6 +57,8 @@ $app->post('/api/v1/cohorts/save', Action::to(CohortService::class, 'save'));
 $app->post('/api/v1/cohorts/status', Action::to(CohortService::class, 'setStatus'));
 $app->post('/api/v1/cohorts/resources/save', Action::to(CohortService::class, 'saveResource'));
 $app->post('/api/v1/cohorts/resources/delete', Action::to(CohortService::class, 'deleteResource'));
+$app->get('/api/v1/cohorts/resources/file', Action::to(CohortService::class, 'downloadResource'));
+$app->get('/api/v1/cohorts/prereading', Action::to(CohortService::class, 'prereadingProgress'));
 $app->post('/api/v1/cohorts/enroll', Action::to(CohortService::class, 'enroll'));
 $app->post('/api/v1/cohorts/withdraw', Action::to(CohortService::class, 'withdraw'));
 $app->get('/api/v1/cohorts/progress', Action::to(CohortService::class, 'progress'));
@@ -102,12 +105,24 @@ $app->get('/api/v1/exports/evaluations', Action::to(ReportService::class, 'evalu
 $app->get('/api/v1/exports/learners', Action::to(ReportService::class, 'learners'));
 $app->get('/api/v1/exports/cohorts', Action::to(ReportService::class, 'cohorts'));
 
+// Learner self-registration (public) + facilitator confirmation ------------------
+$app->get('/api/v1/public/registration/lookups', Action::to(RegistrationService::class, 'lookups'));
+$app->get('/api/v1/public/registration/schools', Action::to(RegistrationService::class, 'schools'));
+$app->get('/api/v1/public/registration/cohorts', Action::to(RegistrationService::class, 'openCohorts'));
+$app->post('/api/v1/public/registration', Action::to(RegistrationService::class, 'submit'));
+$app->get('/api/v1/public/registration/status', Action::to(RegistrationService::class, 'status'));
+$app->get('/api/v1/registrations', Action::to(RegistrationService::class, 'list'));
+$app->get('/api/v1/registrations/summary', Action::to(RegistrationService::class, 'summary'));
+$app->post('/api/v1/registrations/confirm', Action::to(RegistrationService::class, 'confirm'));
+$app->post('/api/v1/registrations/reject', Action::to(RegistrationService::class, 'reject'));
+
 // Learner self-service portal --------------------------------------------------
 $app->post('/api/v1/learner/login', Action::to(LearnerPortalService::class, 'login'));
 $app->post('/api/v1/learner/logout', Action::to(LearnerPortalService::class, 'logout'));
 $app->get('/api/v1/learner/me', Action::to(LearnerPortalService::class, 'me'));
 $app->get('/api/v1/learner/enrolment', Action::to(LearnerPortalService::class, 'enrolment'));
 $app->post('/api/v1/learner/resource-open', Action::to(LearnerPortalService::class, 'openResource'));
+$app->get('/api/v1/learner/resource-file', Action::to(LearnerPortalService::class, 'downloadResource'));
 $app->post('/api/v1/learner/acknowledge', Action::to(LearnerPortalService::class, 'acknowledge'));
 $app->get('/api/v1/learner/test', Action::to(LearnerPortalService::class, 'testForm'));
 $app->post('/api/v1/learner/test', Action::to(LearnerPortalService::class, 'submitTest'));

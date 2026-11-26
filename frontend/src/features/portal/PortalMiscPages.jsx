@@ -69,8 +69,17 @@ export function PortalCertificatePage() {
         <Icon name="arrowLeft" size={16} /> Back to my training
       </Link>
       <div className="cert-preview" aria-label="Certificate preview">
+        <span className="cert-ribbon-top" aria-hidden="true" />
         <div className="cert-inner">
-          <img src="/Health-Learners-logo.png" alt="" />
+          <div className="cert-emblems">
+            <img src="/Zambia.png" alt="Coat of arms of the Republic of Zambia" />
+            <div className="cert-authority">
+              <span>REPUBLIC OF ZAMBIA</span>
+              <strong>MINISTRY OF EDUCATION</strong>
+              <em>in partnership with Healthy Learners</em>
+            </div>
+            <img src="/Health-Learners-logo.png" alt="Healthy Learners" />
+          </div>
           <div className="cert-title">CERTIFICATE OF COMPLETION</div>
           <div className="cert-meta">This is to certify that</div>
           <div className="cert-name">{certificate.learner_name}</div>

@@ -214,7 +214,7 @@ export function LoginPage() {
             <span className="grow">
               <strong>Attending a training?</strong>
               <br />
-              <span className="muted small">Open the learner portal with your Learner ID.</span>
+              <span className="muted small">Register for a training, or sign in to the learner portal with your Learner ID.</span>
             </span>
             <Icon name="chevronRight" />
           </Link>

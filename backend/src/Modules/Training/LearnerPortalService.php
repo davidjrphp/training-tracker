@@ -23,6 +23,13 @@ final class LearnerPortalService extends BaseService
     private const MAX_FAILURES = 5;
     private const LOCKOUT_SECONDS = 600;
 
+    /** Test stages a learner can sit, and the cohort column holding each stage's template. */
+    private const STAGE_TEMPLATES = [
+        'prereading' => 'prereading_quiz_template_id',
+        'pre' => 'pre_test_template_id',
+        'post' => 'post_test_template_id',
+    ];
+
     /** POST /learner/login  {learner_code, national_id} */
     public function login(Request $request): void
     {
@@ -164,6 +171,10 @@ final class LearnerPortalService extends BaseService
                 'title' => $resource['title'],
                 'resource_type' => $resource['resource_type'],
                 'is_mandatory' => $resource['is_mandatory'],
+                'has_file' => $resource['has_file'],
+                'original_name' => $resource['original_name'],
+                'file_size' => $resource['file_size'],
+                'url' => $resource['has_file'] ? null : $resource['url'],
                 'opened' => isset($opened[$resource['id']]),
             ], $cohortService->resources((int) $cohort['id'])),
             'check_in' => [
@@ -201,10 +212,41 @@ final class LearnerPortalService extends BaseService
         $this->ok(['url' => $resource['url']]);
     }
 
+    /**
+     * GET /learner/resource-file?registration_id=&resource_id=
+     * Streams an uploaded pre-reading file and records the download (first-download timestamp + count).
+     */
+    public function downloadResource(Request $request): void
+    {
+        [$registration, $cohort] = $this->requireEnrolment($this->intInput($request, 'registration_id'));
+        $resource = $this->fetchOne(
+            'SELECT id, storage_path, original_name, mime_type FROM cohort_resources WHERE id = :id AND training_event_id = :cohort',
+            ['id' => $this->intInput($request, 'resource_id'), 'cohort' => (int) $cohort['id']]
+        );
+        $path = \App\Support\FileStorage::absolute($resource['storage_path'] ?? null);
+
+        if ($resource === null || $path === null) {
+            $this->notFound('File');
+        }
+
+        $this->execute(
+            'INSERT INTO resource_access_logs (resource_id, training_registration_id) VALUES (:resource, :registration)
+             ON DUPLICATE KEY UPDATE last_opened_at = CURRENT_TIMESTAMP, open_count = open_count + 1',
+            ['resource' => (int) $resource['id'], 'registration' => (int) $registration['id']]
+        );
+        $this->engine()->refreshRegistration((int) $registration['id']);
+
+        \App\Core\Response::file($path, (string) $resource['original_name'], $resource['mime_type']);
+    }
+
     /** POST /learner/acknowledge  {registration_id} - "I confirm I have reviewed the pre-reading materials" */
     public function acknowledge(Request $request): void
     {
         [$registration, $cohort] = $this->requireEnrolment($this->intInput($request, 'registration_id'));
+
+        if (($cohort['prereading_quiz_template_id'] ?? null) !== null) {
+            throw new HttpException('Complete the short pre-reading quiz to confirm your pre-reading.', 409);
+        }
 
         $unopened = (int) $this->fetchValue(
             'SELECT COUNT(*) FROM cohort_resources cr
@@ -236,11 +278,11 @@ final class LearnerPortalService extends BaseService
         $ledger = $this->engine()->refreshRegistration((int) $registration['id']);
         $this->assertTestOpen($ledger, $stage);
 
-        $templateId = (int) $cohort[$stage === 'pre' ? 'pre_test_template_id' : 'post_test_template_id'];
+        $templateId = (int) $cohort[self::STAGE_TEMPLATES[$stage]];
         $template = $this->fetchOne('SELECT id, name, instructions, randomize_questions FROM assessment_templates WHERE id = :id', ['id' => $templateId]);
         $builder = new AssessmentBuilderService($this->db, $this->access, $this->audit, $this->events);
         $questions = $builder->questions($templateId, false);
-        $attemptNumber = $stage === 'pre' ? 1 : ((int) $ledger['milestones']['post_test']['attempts_used'] + 1);
+        $attemptNumber = $stage === 'post' ? ((int) $ledger['milestones']['post_test']['attempts_used'] + 1) : 1;
 
         if ((int) $template['randomize_questions'] === 1) {
             // Deterministic per learner + attempt so a page refresh keeps the same order.
@@ -258,7 +300,7 @@ final class LearnerPortalService extends BaseService
             'attempt_number' => $attemptNumber,
             'attempts_max' => $stage === 'post' ? (int) $cohort['max_post_attempts'] : 1,
             'pass_mark_pct' => $stage === 'post' ? (int) $cohort['pass_mark_pct'] : null,
-            'time_limit_minutes' => $cohort['test_time_limit_minutes'] !== null ? (int) $cohort['test_time_limit_minutes'] : null,
+            'time_limit_minutes' => $stage !== 'prereading' && $cohort['test_time_limit_minutes'] !== null ? (int) $cohort['test_time_limit_minutes'] : null,
             'started_at' => date('c', $_SESSION[self::TEST_STARTED_KEY][$registration['id'] . ':' . $stage . ':' . $attemptNumber]),
             'questions' => $questions,
         ]);
@@ -288,12 +330,12 @@ final class LearnerPortalService extends BaseService
         $ledger = $this->engine()->refreshRegistration((int) $registration['id']);
         $this->assertTestOpen($ledger, $stage);
 
-        $templateId = (int) $cohort[$stage === 'pre' ? 'pre_test_template_id' : 'post_test_template_id'];
+        $templateId = (int) $cohort[self::STAGE_TEMPLATES[$stage]];
         $builder = new AssessmentBuilderService($this->db, $this->access, $this->audit, $this->events);
         $questions = $builder->gradingQuestions($templateId);
         $answers = $request->input('answers');
         $answers = is_array($answers) ? $answers : [];
-        $attemptNumber = $stage === 'pre' ? 1 : ((int) $ledger['milestones']['post_test']['attempts_used'] + 1);
+        $attemptNumber = $stage === 'post' ? ((int) $ledger['milestones']['post_test']['attempts_used'] + 1) : 1;
 
         $missing = [];
 
@@ -314,7 +356,7 @@ final class LearnerPortalService extends BaseService
         $startedKey = $registration['id'] . ':' . $stage . ':' . $attemptNumber;
         $startedAt = $_SESSION[self::TEST_STARTED_KEY][$startedKey] ?? null;
         $duration = $startedAt !== null ? max(0, time() - (int) $startedAt) : null;
-        $limit = $cohort['test_time_limit_minutes'] !== null ? (int) $cohort['test_time_limit_minutes'] * 60 : null;
+        $limit = $stage !== 'prereading' && $cohort['test_time_limit_minutes'] !== null ? (int) $cohort['test_time_limit_minutes'] * 60 : null;
         $lateSubmission = $limit !== null && $duration !== null && $duration > $limit + 300;
 
         $graded = [];
@@ -355,7 +397,7 @@ final class LearnerPortalService extends BaseService
                 'duration_seconds' => $duration,
                 'total_score' => $total,
                 'percentage_score' => $percentage,
-                'outcome' => $stage === 'post' ? ($passed ? 'passed' : 'failed') : 'baseline',
+                'outcome' => $stage === 'post' ? ($passed ? 'passed' : 'failed') : ($stage === 'pre' ? 'baseline' : 'prereading_confirmed'),
                 'client_submission_id' => $clientId !== '' ? $clientId : null,
                 'notes' => $lateSubmission ? 'Submitted after the time limit.' : null,
             ]);
@@ -368,6 +410,15 @@ final class LearnerPortalService extends BaseService
         }
 
         unset($_SESSION[self::TEST_STARTED_KEY][$startedKey]);
+
+        if ($stage === 'prereading') {
+            // Completing the quiz confirms the pre-reading (whatever the score).
+            $this->execute(
+                'UPDATE training_registrations SET prereading_acknowledged_at = COALESCE(prereading_acknowledged_at, CURRENT_TIMESTAMP) WHERE id = :id',
+                ['id' => (int) $registration['id']]
+            );
+        }
+
         $this->events->record('assessment.submitted', 'assessment_attempt', $attemptId, [
             'cohort_code' => $cohort['cohort_code'],
             'stage' => $stage,
@@ -693,7 +744,7 @@ final class LearnerPortalService extends BaseService
     {
         $stage = $request->string('stage');
 
-        if (! in_array($stage, ['pre', 'post'], true)) {
+        if (! array_key_exists($stage, self::STAGE_TEMPLATES)) {
             $this->failIfErrors(['stage' => 'Unknown test.']);
         }
 
@@ -704,6 +755,22 @@ final class LearnerPortalService extends BaseService
     {
         if ($ledger === null) {
             $this->notFound('Enrolment');
+        }
+
+        if ($stage === 'prereading') {
+            $milestone = $ledger['milestones']['prereading'];
+            $message = match ($milestone['quiz_state'] ?? 'not_configured') {
+                'available' => null,
+                'done' => 'You have already completed the pre-reading quiz.',
+                'not_configured' => 'This training does not have a pre-reading quiz.',
+                default => 'Download every mandatory pre-reading file first, then take the quiz.',
+            };
+
+            if ($message !== null) {
+                throw new HttpException($message, 409);
+            }
+
+            return;
         }
 
         $milestone = $ledger['milestones'][$stage === 'pre' ? 'pre_test' : 'post_test'];
@@ -910,7 +977,9 @@ final class LearnerPortalService extends BaseService
         }
 
         if ($m['prereading']['state'] === 'pending') {
-            return ['key' => 'prereading', 'label' => 'Review the pre-reading materials'];
+            return ($m['prereading']['quiz_state'] ?? '') === 'available'
+                ? ['key' => 'prereading', 'label' => 'Take the short pre-reading quiz']
+                : ['key' => 'prereading', 'label' => 'Download the pre-reading materials'];
         }
 
         if ($m['pre_test']['state'] === 'available') {

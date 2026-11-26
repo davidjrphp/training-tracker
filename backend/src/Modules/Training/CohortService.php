@@ -6,6 +6,7 @@ namespace App\Modules\Training;
 
 use App\Core\HttpException;
 use App\Core\Request;
+use App\Core\Response;
 use App\Support\Access;
 use DateInterval;
 use DatePeriod;
@@ -20,6 +21,7 @@ final class CohortService extends BaseService
     private const STATUSES = ['draft', 'scheduled', 'completed', 'cancelled'];
     private const RESOURCE_TYPES = ['document', 'pdf', 'folder', 'video', 'link'];
     private const MAX_DAYS = 60;
+    public const PREREADING_LEAD_DAYS = 14;
 
     /** GET /cohorts */
     public function list(Request $request): void
@@ -172,6 +174,12 @@ final class CohortService extends BaseService
                 'can_manage' => Access::isManager($user),
                 'can_mark_attendance' => true,
             ],
+            'pending_requests' => (int) $this->fetchValue(
+                "SELECT COUNT(*) FROM registration_requests WHERE training_event_id = :id AND status = 'pending'",
+                ['id' => (int) $cohort['id']]
+            ),
+            'publish_checklist' => $cohort['status'] === 'draft' ? $this->publishProblems($cohort) : [],
+            'publish_warnings' => $cohort['status'] === 'draft' ? $this->publishWarnings($cohort) : [],
         ]);
     }
 
@@ -198,6 +206,8 @@ final class CohortService extends BaseService
             'post_test_template_id' => $this->nullableInt($request->input('post_test_template_id')),
             'trainer_eval_template_id' => $this->nullableInt($request->input('trainer_eval_template_id')),
             'training_eval_template_id' => $this->nullableInt($request->input('training_eval_template_id')),
+            'prereading_quiz_template_id' => $this->nullableInt($request->input('prereading_quiz_template_id')),
+            'self_registration_open' => $this->boolValue($request->input('self_registration_open'), true) ? 1 : 0,
             'min_attendance_pct' => (int) $request->input('min_attendance_pct', 80),
             'pass_mark_pct' => (int) $request->input('pass_mark_pct', 75),
             'max_post_attempts' => (int) $request->input('max_post_attempts', 2),
@@ -245,6 +255,7 @@ final class CohortService extends BaseService
             'post_test_template_id' => 'knowledge_test',
             'trainer_eval_template_id' => 'trainer_evaluation',
             'training_eval_template_id' => 'training_evaluation',
+            'prereading_quiz_template_id' => 'prereading_quiz',
         ] as $key => $kind) {
             if ($data[$key] !== null && $this->fetchValue(
                 'SELECT id FROM assessment_templates WHERE id = :id AND kind = :kind AND is_active = 1',
@@ -288,6 +299,7 @@ final class CohortService extends BaseService
                         start_date = :start_date, end_date = :end_date, daily_start_time = :daily_start_time, contact_hours = :contact_hours,
                         pre_test_template_id = :pre_test_template_id, post_test_template_id = :post_test_template_id,
                         trainer_eval_template_id = :trainer_eval_template_id, training_eval_template_id = :training_eval_template_id,
+                        prereading_quiz_template_id = :prereading_quiz_template_id, self_registration_open = :self_registration_open,
                         min_attendance_pct = :min_attendance_pct, pass_mark_pct = :pass_mark_pct, max_post_attempts = :max_post_attempts,
                         test_time_limit_minutes = :test_time_limit_minutes, lock_pretest_on_day1 = :lock_pretest_on_day1,
                         require_prereading = :require_prereading, require_evaluations = :require_evaluations,
@@ -301,11 +313,13 @@ final class CohortService extends BaseService
                     "INSERT INTO training_events (cohort_code, program_id, title, description, province_id, district_id, facility_id,
                         venue_type, venue_name, training_level, start_date, end_date, daily_start_time, contact_hours,
                         pre_test_template_id, post_test_template_id, trainer_eval_template_id, training_eval_template_id,
+                        prereading_quiz_template_id, self_registration_open,
                         min_attendance_pct, pass_mark_pct, max_post_attempts, test_time_limit_minutes, lock_pretest_on_day1,
                         require_prereading, require_evaluations, self_checkin_enabled, status, created_by, updated_by)
                      VALUES (:cohort_code, :program_id, :title, :description, :province_id, :district_id, :facility_id,
                         'facility', :venue_name, 'other', :start_date, :end_date, :daily_start_time, :contact_hours,
                         :pre_test_template_id, :post_test_template_id, :trainer_eval_template_id, :training_eval_template_id,
+                        :prereading_quiz_template_id, :self_registration_open,
                         :min_attendance_pct, :pass_mark_pct, :max_post_attempts, :test_time_limit_minutes, :lock_pretest_on_day1,
                         :require_prereading, :require_evaluations, :self_checkin_enabled, 'draft', :created_by, :created_by)",
                     $data + ['created_by' => (int) $user['id']]
@@ -347,32 +361,58 @@ final class CohortService extends BaseService
             $this->failIfErrors(['reason' => 'Give a reason for cancelling this cohort.']);
         }
 
-        if ($status === 'scheduled' && (int) $this->fetchValue('SELECT COUNT(*) FROM cohort_days WHERE training_event_id = :id', ['id' => (int) $cohort['id']]) === 0) {
-            $this->failIfErrors(['status' => 'Add the training schedule before publishing.']);
+        if ($status === 'scheduled' && $cohort['status'] === 'draft') {
+            $problems = $this->publishProblems($cohort);
+
+            if ($problems !== []) {
+                throw new \App\Core\ValidationException(
+                    'This cohort is not ready to publish yet.',
+                    ['status' => implode(' ', $problems), 'checklist' => $problems]
+                );
+            }
         }
 
         $this->execute(
-            'UPDATE training_events SET status = :status, updated_by = :user WHERE id = :id',
-            ['status' => $status, 'user' => (int) $user['id'], 'id' => (int) $cohort['id']]
+            'UPDATE training_events SET status = :status, updated_by = :user,
+                published_at = CASE WHEN :is_publish = 1 THEN COALESCE(published_at, CURRENT_TIMESTAMP) ELSE published_at END
+             WHERE id = :id',
+            ['status' => $status, 'user' => (int) $user['id'], 'is_publish' => $status === 'scheduled' ? 1 : 0, 'id' => (int) $cohort['id']]
         );
         $this->audit->log($request, (int) $user['id'], 'cohort', (int) $cohort['id'], 'status_change',
             ['status' => $cohort['status']], ['status' => $status, 'reason' => $reason ?: null]);
         $this->engine()->refreshCohort((int) $cohort['id']);
 
         $labels = ['draft' => 'moved back to draft', 'scheduled' => 'published', 'completed' => 'closed', 'cancelled' => 'cancelled'];
-        $this->ok(['status' => $status], 'Cohort ' . $labels[$status] . '.');
+        $warnings = $status === 'scheduled' && $cohort['status'] === 'draft' ? $this->publishWarnings($cohort) : [];
+        $this->ok(['status' => $status, 'warnings' => $warnings], 'Cohort ' . $labels[$status] . '.' . ($warnings !== [] ? ' Note: learners have less than 14 days for the pre-reading.' : ''));
     }
 
-    /** POST /cohorts/resources/save  {cohort_id, id?, title, url, resource_type, is_mandatory} */
+    /**
+     * POST /cohorts/resources/save (multipart/form-data or JSON)
+     * {cohort_id, id?, title, resource_type, is_mandatory, file? | url?}
+     *
+     * Managers and the cohort's own facilitators may upload. A resource is either an uploaded
+     * file (downloaded through the portal, every download logged) or an external link.
+     */
     public function saveResource(Request $request): void
     {
-        $user = $this->access->require($request, Access::MANAGERS);
+        $user = $this->access->require($request);
         $cohort = $this->requireCohortAccess($user, $this->intInput($request, 'cohort_id'));
         $id = $this->intInput($request, 'id');
+        $existing = $id > 0
+            ? $this->fetchOne('SELECT * FROM cohort_resources WHERE id = :id AND training_event_id = :cohort', ['id' => $id, 'cohort' => (int) $cohort['id']])
+            : null;
+
+        if ($id > 0 && $existing === null) {
+            $this->notFound('Resource');
+        }
+
+        $upload = $request->file('file');
+        $hasUpload = $upload !== null && (int) ($upload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
+        $url = $request->string('url');
         $data = [
             'title' => $request->string('title'),
-            'url' => $request->string('url'),
-            'resource_type' => $request->string('resource_type', 'link') ?: 'link',
+            'resource_type' => $request->string('resource_type', 'pdf') ?: 'pdf',
             'is_mandatory' => $this->boolValue($request->input('is_mandatory'), true) ? 1 : 0,
         ];
         $errors = [];
@@ -381,48 +421,201 @@ final class CohortService extends BaseService
             $errors['title'] = 'Enter a title learners will recognise.';
         }
 
-        if (filter_var($data['url'], FILTER_VALIDATE_URL) === false || ! preg_match('#^https?://#i', $data['url'])) {
-            $errors['url'] = 'Enter a full link starting with https:// (Google Drive, OneDrive, PDF or video).';
-        }
-
         if (! in_array($data['resource_type'], self::RESOURCE_TYPES, true)) {
             $errors['resource_type'] = 'Select the resource type.';
         }
 
+        $keepsFile = ! $hasUpload && $url === '' && $existing !== null && $existing['storage_path'] !== null;
+
+        if (! $hasUpload && ! $keepsFile) {
+            if ($url === '') {
+                $errors['file'] = 'Upload the file learners should download (or give a link).';
+            } elseif (filter_var($url, FILTER_VALIDATE_URL) === false || ! preg_match('#^https?://#i', $url)) {
+                $errors['url'] = 'Enter a full link starting with https://.';
+            }
+        }
+
         $this->failIfErrors($errors);
 
-        if ($id > 0) {
-            $updated = $this->execute(
-                'UPDATE cohort_resources SET title = :title, url = :url, resource_type = :resource_type, is_mandatory = :is_mandatory
-                 WHERE id = :id AND training_event_id = :cohort_id',
-                $data + ['id' => $id, 'cohort_id' => (int) $cohort['id']]
-            );
+        $file = $hasUpload ? \App\Support\FileStorage::storePrereading($upload, (int) $cohort['id']) : null;
 
-            if ($updated === 0 && $this->fetchValue('SELECT id FROM cohort_resources WHERE id = :id AND training_event_id = :cohort_id', ['id' => $id, 'cohort_id' => (int) $cohort['id']]) === null) {
-                $this->notFound('Resource');
+        if ($file !== null) {
+            $data += $file + ['url' => null];
+        } elseif (! $keepsFile) {
+            $data += ['url' => $url, 'storage_path' => null, 'original_name' => null, 'mime_type' => null, 'file_size' => null];
+        }
+
+        if ($existing !== null) {
+            $sets = implode(', ', array_map(static fn (string $key): string => "{$key} = :{$key}", array_keys($data)));
+            $this->execute("UPDATE cohort_resources SET {$sets} WHERE id = :id", $data + ['id' => $id]);
+
+            if (($file !== null || array_key_exists('url', $data)) && $existing['storage_path'] !== null && ($data['storage_path'] ?? null) !== $existing['storage_path']) {
+                \App\Support\FileStorage::delete($existing['storage_path']);
             }
         } else {
+            $data += ['url' => null, 'storage_path' => null, 'original_name' => null, 'mime_type' => null, 'file_size' => null];
             $sort = (int) $this->fetchValue('SELECT COALESCE(MAX(sort_order), 0) + 1 FROM cohort_resources WHERE training_event_id = :id', ['id' => (int) $cohort['id']]);
             $this->execute(
-                'INSERT INTO cohort_resources (training_event_id, title, url, resource_type, is_mandatory, sort_order, created_by)
-                 VALUES (:cohort_id, :title, :url, :resource_type, :is_mandatory, :sort_order, :created_by)',
+                'INSERT INTO cohort_resources (training_event_id, title, url, storage_path, original_name, mime_type, file_size,
+                    resource_type, is_mandatory, sort_order, created_by)
+                 VALUES (:cohort_id, :title, :url, :storage_path, :original_name, :mime_type, :file_size,
+                    :resource_type, :is_mandatory, :sort_order, :created_by)',
                 $data + ['cohort_id' => (int) $cohort['id'], 'sort_order' => $sort, 'created_by' => (int) $user['id']]
             );
             $id = (int) $this->db->lastInsertId();
         }
 
-        $this->audit->log($request, (int) $user['id'], 'cohort_resource', $id, 'save', null, $data);
+        $this->audit->log($request, (int) $user['id'], 'cohort_resource', $id, $existing ? 'update' : 'create', null, array_diff_key($data, ['storage_path' => 1]));
         $this->engine()->refreshCohort((int) $cohort['id']);
-        $this->ok(['resources' => $this->resources((int) $cohort['id'])], 'Pre-reading resource saved.');
+        $this->ok(['resources' => $this->resources((int) $cohort['id'])], 'Pre-reading saved.');
+    }
+
+    /** GET /cohorts/resources/file?cohort_id=&id= - staff download of an uploaded file */
+    public function downloadResource(Request $request): void
+    {
+        $user = $this->access->require($request);
+        $cohort = $this->requireCohortAccess($user, $this->intInput($request, 'cohort_id'));
+        $resource = $this->fetchOne(
+            'SELECT storage_path, original_name, mime_type FROM cohort_resources WHERE id = :id AND training_event_id = :cohort',
+            ['id' => $this->intInput($request, 'id'), 'cohort' => (int) $cohort['id']]
+        );
+        $path = \App\Support\FileStorage::absolute($resource['storage_path'] ?? null);
+
+        if ($path === null) {
+            $this->notFound('File');
+        }
+
+        Response::file($path, (string) $resource['original_name'], $resource['mime_type']);
+    }
+
+    /** GET /cohorts/prereading?id= - who downloaded what, and pre-reading quiz results */
+    public function prereadingProgress(Request $request): void
+    {
+        $user = $this->access->require($request);
+        $cohort = $this->requireCohortAccess($user, $this->intInput($request, 'id'));
+        $ledgers = $this->engine()->refreshCohort((int) $cohort['id']);
+        $resources = $this->resources((int) $cohort['id']);
+        $downloads = [];
+
+        foreach ($this->fetchAll(
+            'SELECT ral.training_registration_id AS reg_id, ral.resource_id, ral.first_opened_at, ral.open_count
+             FROM resource_access_logs ral INNER JOIN cohort_resources cr ON cr.id = ral.resource_id
+             WHERE cr.training_event_id = :id',
+            ['id' => (int) $cohort['id']]
+        ) as $row) {
+            $downloads[(int) $row['reg_id']][(int) $row['resource_id']] = [
+                'first_at' => $row['first_opened_at'],
+                'count' => (int) $row['open_count'],
+            ];
+        }
+
+        $learners = [];
+
+        foreach ($this->fetchAll(
+            "SELECT tr.id AS registration_id, p.id AS learner_id, p.learner_code, p.first_name, p.last_name, f.name AS school_name
+             FROM training_registrations tr
+             INNER JOIN participants p ON p.id = tr.participant_id
+             LEFT JOIN facilities f ON f.id = p.home_facility_id
+             WHERE tr.training_event_id = :id AND tr.deleted_at IS NULL AND tr.registration_status <> 'cancelled'
+             ORDER BY p.first_name, p.last_name",
+            ['id' => (int) $cohort['id']]
+        ) as $row) {
+            $milestone = $ledgers[(int) $row['registration_id']]['milestones']['prereading'] ?? null;
+            $learners[] = [
+                'registration_id' => (int) $row['registration_id'],
+                'learner_id' => (int) $row['learner_id'],
+                'learner_code' => $row['learner_code'],
+                'name' => $row['first_name'] . ' ' . $row['last_name'],
+                'school_name' => $row['school_name'],
+                'downloads' => $downloads[(int) $row['registration_id']] ?? (object) [],
+                'prereading' => $milestone,
+            ];
+        }
+
+        $quizScores = array_values(array_filter(array_map(static fn ($l) => $l['prereading']['quiz_score'] ?? null, $learners), static fn ($v) => $v !== null));
+
+        $this->ok([
+            'cohort' => $this->transformCohort($cohort),
+            'resources' => $resources,
+            'learners' => $learners,
+            'summary' => [
+                'learners' => count($learners),
+                'downloaded_all' => count(array_filter($learners, static fn ($l) => ($l['prereading']['mandatory_total'] ?? 0) > 0
+                    && ($l['prereading']['mandatory_opened'] ?? 0) >= ($l['prereading']['mandatory_total'] ?? 0))),
+                'quiz_completed' => count($quizScores),
+                'avg_quiz_score' => $quizScores !== [] ? round(array_sum($quizScores) / count($quizScores), 1) : null,
+            ],
+        ]);
+    }
+
+    /**
+     * Publishing checklist (draft -> published). Pre-reading must be in place at least 14 days
+     * before Day 1 so learners have two weeks to download it and sit the pre-reading quiz.
+     *
+     * @return list<string>
+     */
+    /**
+     * Non-blocking publishing advice. The 14-day pre-reading lead time is recommended but, for
+     * flexibility, cohorts may also be published within the final two weeks before Day 1.
+     *
+     * @return list<string>
+     */
+    public function publishWarnings(array $cohort): array
+    {
+        $start = new \DateTimeImmutable((string) $cohort['start_date']);
+        $daysToStart = (int) (new \DateTimeImmutable('today'))->diff($start)->format('%r%a');
+
+        if ($daysToStart >= self::PREREADING_LEAD_DAYS) {
+            return [];
+        }
+
+        return [sprintf(
+            'Day 1 is %s, so learners will have less than the recommended %d days for the pre-reading. You can still publish; consider extending the pre-reading time if possible.',
+            $daysToStart > 1 ? 'in ' . $daysToStart . ' days' : ($daysToStart === 1 ? 'tomorrow' : ($daysToStart === 0 ? 'today' : 'already past')),
+            self::PREREADING_LEAD_DAYS
+        )];
+    }
+
+    public function publishProblems(array $cohort): array
+    {
+        $problems = [];
+        $cohortId = (int) $cohort['id'];
+
+        if ((int) $this->fetchValue('SELECT COUNT(*) FROM cohort_days WHERE training_event_id = :id', ['id' => $cohortId]) === 0) {
+            $problems[] = 'Add the training schedule.';
+        }
+
+        if ((int) $cohort['require_prereading'] === 1) {
+            if ((int) $this->fetchValue('SELECT COUNT(*) FROM cohort_resources WHERE training_event_id = :id AND is_mandatory = 1', ['id' => $cohortId]) === 0) {
+                $problems[] = 'Upload at least one mandatory pre-reading file.';
+            }
+
+            if ($cohort['prereading_quiz_template_id'] === null) {
+                $problems[] = 'Select a pre-reading quiz.';
+            } elseif ((int) $this->fetchValue(
+                'SELECT COUNT(*) FROM assessment_questions WHERE template_id = :id AND is_active = 1',
+                ['id' => (int) $cohort['prereading_quiz_template_id']]
+            ) === 0) {
+                $problems[] = 'The selected pre-reading quiz has no questions.';
+            }
+        }
+
+        if ((int) $this->fetchValue('SELECT COUNT(*) FROM training_event_trainers WHERE training_event_id = :id', ['id' => $cohortId]) === 0) {
+            $problems[] = 'Assign at least one facilitator.';
+        }
+
+        return $problems;
     }
 
     /** POST /cohorts/resources/delete  {cohort_id, id} */
     public function deleteResource(Request $request): void
     {
-        $user = $this->access->require($request, Access::MANAGERS);
+        $user = $this->access->require($request);
         $cohort = $this->requireCohortAccess($user, $this->intInput($request, 'cohort_id'));
         $id = $this->intInput($request, 'id');
+        $storagePath = $this->fetchValue('SELECT storage_path FROM cohort_resources WHERE id = :id AND training_event_id = :cohort_id', ['id' => $id, 'cohort_id' => (int) $cohort['id']]);
         $this->execute('DELETE FROM cohort_resources WHERE id = :id AND training_event_id = :cohort_id', ['id' => $id, 'cohort_id' => (int) $cohort['id']]);
+        \App\Support\FileStorage::delete(is_string($storagePath) ? $storagePath : null);
         $this->audit->log($request, (int) $user['id'], 'cohort_resource', $id, 'delete');
         $this->engine()->refreshCohort((int) $cohort['id']);
         $this->ok(['resources' => $this->resources((int) $cohort['id'])], 'Resource removed.');
@@ -463,12 +656,36 @@ final class CohortService extends BaseService
             $this->notFound('Learner');
         }
 
+        $registrationId = $this->enrolParticipant($cohort, $learner, $this->registrationDetails($request->input('registration_details')), (int) $user['id']);
+
+        $this->audit->log($request, (int) $user['id'], 'enrolment', $registrationId, 'enroll', null, [
+            'cohort_code' => $cohort['cohort_code'],
+            'learner_code' => $learner['learner_code'],
+            'new_learner' => $createdLearner,
+        ]);
+        $this->engine()->refreshCohort((int) $cohort['id']);
+
+        $this->ok([
+            'registration_id' => $registrationId,
+            'learner' => [
+                'id' => $learnerId,
+                'learner_code' => $learner['learner_code'],
+                'name' => $learner['first_name'] . ' ' . $learner['last_name'],
+            ],
+        ], $learner['first_name'] . ' ' . $learner['last_name'] . ' (' . $learner['learner_code'] . ') enrolled.');
+    }
+
+    /**
+     * Creates (or re-activates) the enrolment of a learner in a cohort. Shared by direct staff
+     * enrolment and by confirming a learner's self-registration request.
+     */
+    public function enrolParticipant(array $cohort, array $learner, array $details, int $actorUserId): int
+    {
+        $learnerId = (int) $learner['id'];
         $existing = $this->fetchOne(
             'SELECT id, registration_status FROM training_registrations WHERE training_event_id = :cohort AND participant_id = :learner',
             ['cohort' => (int) $cohort['id'], 'learner' => $learnerId]
         );
-
-        $details = $this->registrationDetails($request->input('registration_details'));
 
         if ($existing !== null) {
             if ($existing['registration_status'] !== 'cancelled') {
@@ -501,7 +718,7 @@ final class CohortService extends BaseService
                     'sex' => $learner['sex'],
                     'job_title' => $learner['job_title'],
                     'details' => json_encode($details),
-                    'registered_by' => (int) $user['id'],
+                    'registered_by' => $actorUserId,
                     'reference' => 'HL-ENR-TMP-' . bin2hex(random_bytes(6)),
                 ]
             );
@@ -512,21 +729,7 @@ final class CohortService extends BaseService
             );
         }
 
-        $this->audit->log($request, (int) $user['id'], 'enrolment', $registrationId, 'enroll', null, [
-            'cohort_code' => $cohort['cohort_code'],
-            'learner_code' => $learner['learner_code'],
-            'new_learner' => $createdLearner,
-        ]);
-        $this->engine()->refreshCohort((int) $cohort['id']);
-
-        $this->ok([
-            'registration_id' => $registrationId,
-            'learner' => [
-                'id' => $learnerId,
-                'learner_code' => $learner['learner_code'],
-                'name' => $learner['first_name'] . ' ' . $learner['last_name'],
-            ],
-        ], $learner['first_name'] . ' ' . $learner['last_name'] . ' (' . $learner['learner_code'] . ') enrolled.');
+        return $registrationId;
     }
 
     /** POST /cohorts/withdraw  {registration_id, reason} */
@@ -636,7 +839,10 @@ final class CohortService extends BaseService
                 'post_test' => $this->templateRef($cohort['post_test_template_id']),
                 'trainer_eval' => $this->templateRef($cohort['trainer_eval_template_id']),
                 'training_eval' => $this->templateRef($cohort['training_eval_template_id']),
+                'prereading_quiz' => $this->templateRef($cohort['prereading_quiz_template_id'] ?? null),
             ],
+            'published_at' => $cohort['published_at'] ?? null,
+            'prereading_deadline' => (new DateTimeImmutable((string) $cohort['start_date']))->modify('-' . self::PREREADING_LEAD_DAYS . ' days')->format('Y-m-d'),
             'rules' => [
                 'min_attendance_pct' => (int) $cohort['min_attendance_pct'],
                 'pass_mark_pct' => (int) $cohort['pass_mark_pct'],
@@ -646,6 +852,7 @@ final class CohortService extends BaseService
                 'require_prereading' => (int) $cohort['require_prereading'] === 1,
                 'require_evaluations' => (int) $cohort['require_evaluations'] === 1,
                 'self_checkin_enabled' => (int) $cohort['self_checkin_enabled'] === 1,
+                'self_registration_open' => (int) ($cohort['self_registration_open'] ?? 1) === 1,
             ],
         ];
     }
@@ -667,9 +874,18 @@ final class CohortService extends BaseService
 
     public function resources(int $cohortId): array
     {
-        return array_map(function (array $row) use ($cohortId): array {
+        $deadline = (string) $this->fetchValue(
+            'SELECT DATE_SUB(start_date, INTERVAL ' . self::PREREADING_LEAD_DAYS . ' DAY) FROM training_events WHERE id = :id',
+            ['id' => $cohortId]
+        );
+
+        return array_map(function (array $row) use ($cohortId, $deadline): array {
             $row['id'] = (int) $row['id'];
             $row['is_mandatory'] = (int) $row['is_mandatory'] === 1;
+            $row['has_file'] = $row['storage_path'] !== null;
+            $row['file_size'] = $row['file_size'] !== null ? (int) $row['file_size'] : null;
+            $row['is_late'] = substr((string) $row['created_at'], 0, 10) > $deadline;
+            unset($row['storage_path']);
             $row['opened_by'] = (int) $this->fetchValue(
                 "SELECT COUNT(*) FROM resource_access_logs ral
                  INNER JOIN training_registrations tr ON tr.id = ral.training_registration_id
@@ -679,7 +895,8 @@ final class CohortService extends BaseService
 
             return $row;
         }, $this->fetchAll(
-            'SELECT id, title, url, resource_type, is_mandatory, sort_order FROM cohort_resources
+            'SELECT id, title, url, storage_path, original_name, mime_type, file_size, resource_type, is_mandatory, sort_order, created_at
+             FROM cohort_resources
              WHERE training_event_id = :id ORDER BY sort_order, id',
             ['id' => $cohortId]
         ));
@@ -861,7 +1078,7 @@ final class CohortService extends BaseService
         return $code;
     }
 
-    private function registrationDetails(mixed $input): array
+    public function registrationDetails(mixed $input): array
     {
         $input = is_array($input) ? $input : [];
         $yesNo = static fn (mixed $value): ?string => in_array($value, ['yes', 'no'], true) ? $value : null;

@@ -36,6 +36,13 @@ RUN mkdir -p /var/www/html/storage \
     && find /var/www/html -type f -exec chmod 644 {} \; \
     && chmod -R 775 /var/www/html/storage
 
+# Pre-reading uploads (PDF / Office / media) up to 25 MB.
+RUN printf '%s\n' \
+    'upload_max_filesize = 25M' \
+    'post_max_size = 30M' \
+    'memory_limit = 256M' \
+    > /usr/local/etc/php/conf.d/hl-uploads.ini
+
 RUN printf '%s\n' \
     'ServerTokens Prod' \
     'ServerSignature Off' \

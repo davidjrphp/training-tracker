@@ -49,6 +49,23 @@ final class Response
         fclose($output);
     }
 
+    /**
+     * Streams a stored file as a download.
+     */
+    public static function file(string $path, string $downloadName, ?string $mimeType = null): void
+    {
+        $safeName = preg_replace('/[^A-Za-z0-9._ ()-]+/', '-', $downloadName) ?: 'download';
+
+        http_response_code(200);
+        header('Content-Type: ' . ($mimeType ?: 'application/octet-stream'));
+        header('Content-Length: ' . (string) filesize($path));
+        header('Content-Disposition: attachment; filename="' . $safeName . '"; filename*=UTF-8\'\'' . rawurlencode($downloadName));
+        header('X-Content-Type-Options: nosniff');
+        header('Cache-Control: private, no-store');
+
+        readfile($path);
+    }
+
     private static function csvCell(mixed $value): string
     {
         if ($value === null) {

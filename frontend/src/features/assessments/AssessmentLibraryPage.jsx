@@ -8,6 +8,7 @@ import { useSession } from '../workspace/session.jsx';
 
 const KIND_META = {
   knowledge_test: { icon: 'clipboard', tone: 'navy', text: 'Auto-graded pre/post tests used to compute knowledge gain.' },
+  prereading_quiz: { icon: 'book', tone: 'sky', text: 'Short auto-graded quiz (about 5 questions) learners take after downloading the pre-reading. Completing it confirms their reading.' },
   trainer_evaluation: { icon: 'learner', tone: 'sky', text: 'Learners rate each facilitator individually (anonymous).' },
   training_evaluation: { icon: 'star', tone: 'amber', text: 'Learners rate the curriculum, materials and logistics (anonymous).' },
 };

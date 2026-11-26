@@ -23,6 +23,7 @@ import { AttendanceTab } from './AttendanceTab.jsx';
 import { ResourcesTab } from './ResourcesTab.jsx';
 import { ResultsTab } from './ResultsTab.jsx';
 import { EvaluationsTab } from './EvaluationsTab.jsx';
+import { RegistrationsPanel } from '../registrations/RegistrationsPage.jsx';
 
 const STATUS_ACTIONS = {
   draft: [{ status: 'scheduled', label: 'Publish cohort', icon: 'send', variant: 'accent', message: 'Learners will be able to see this cohort, open pre-reading and take the pre-test.' }],
@@ -71,7 +72,8 @@ export function CohortDetailPage() {
       setPending(null);
       reload({ silent: true });
     } catch (statusError) {
-      toast.error(statusError.message);
+      toast.error(statusError.errors?.checklist?.[0] ?? statusError.message);
+      reload({ silent: true });
     } finally {
       setBusy(false);
     }
@@ -81,6 +83,7 @@ export function CohortDetailPage() {
     { id: 'overview', label: 'Overview', icon: 'dashboard' },
     { id: 'progress', label: 'Learners & progress', icon: 'cohorts', count: summary.enrolled },
     { id: 'attendance', label: 'Attendance', icon: 'calendar', count: summary.pending_verifications || undefined },
+    { id: 'registrations', label: 'Registrations', icon: 'userPlus', count: data.pending_requests || undefined },
     { id: 'prereading', label: 'Pre-reading', icon: 'book', count: resources.length },
     { id: 'results', label: 'Test results', icon: 'chart' },
     { id: 'evaluations', label: 'Evaluations', icon: 'star' },
@@ -148,9 +151,31 @@ export function CohortDetailPage() {
         </div>
       </section>
 
-      {cohort.status === 'draft' && isManager ? (
-        <Notice tone="warning" title="This cohort is a draft">
-          Learners cannot see it yet. Add pre-reading, enrol learners, then publish it.
+      {cohort.status === 'draft' ? (
+        (data.publish_checklist ?? []).length > 0 ? (
+          <Notice tone="warning" title="Draft: complete these steps before publishing">
+            <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
+              {data.publish_checklist.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          </Notice>
+        ) : (
+          <Notice tone="success" title="Ready to publish">
+            Publishing opens self-registration for teachers in {cohort.province_name ?? 'the province'} and gives confirmed learners access to the pre-reading.
+          </Notice>
+        )
+      ) : null}
+      {cohort.status === 'draft' && (data.publish_warnings ?? []).length > 0 ? (
+        <Notice tone="warning" title="Less than two weeks before Day 1">
+          {data.publish_warnings.join(' ')}
+        </Notice>
+      ) : null}
+      {data.pending_requests > 0 && tab !== 'registrations' ? (
+        <Notice tone="info" title={`${data.pending_requests} registration${data.pending_requests === 1 ? '' : 's'} awaiting confirmation`}>
+          <button type="button" className="btn btn-sm btn-soft" style={{ marginTop: 6 }} onClick={() => setTab('registrations')}>
+            Review registrations
+          </button>
         </Notice>
       ) : null}
 
@@ -159,7 +184,8 @@ export function CohortDetailPage() {
       {tab === 'overview' ? <Overview data={data} onTab={setTab} /> : null}
       {tab === 'progress' ? <ProgressTab cohort={cohort} canManage={isManager} onChanged={() => reload({ silent: true })} /> : null}
       {tab === 'attendance' ? <AttendanceTab cohort={cohort} onChanged={() => reload({ silent: true })} /> : null}
-      {tab === 'prereading' ? <ResourcesTab cohort={cohort} resources={resources} enrolled={summary.enrolled} canManage={isManager} onChanged={() => reload({ silent: true })} /> : null}
+      {tab === 'registrations' ? <RegistrationsPanel cohortId={cohort.id} onChanged={() => reload({ silent: true })} /> : null}
+      {tab === 'prereading' ? <ResourcesTab cohort={cohort} resources={resources} onChanged={() => reload({ silent: true })} /> : null}
       {tab === 'results' ? <ResultsTab cohort={cohort} /> : null}
       {tab === 'evaluations' ? <EvaluationsTab cohort={cohort} /> : null}
 
@@ -218,7 +244,7 @@ function Overview({ data, onTab }) {
         </Card>
         <Card title="Completion rules" subtitle="All must be satisfied before the certificate unlocks">
           <div className="rule-list">
-            <Rule icon="book" title="Pre-reading" on={rules.require_prereading} text="Open every mandatory resource and confirm review." />
+            <Rule icon="book" title="Pre-reading" on={rules.require_prereading} text={cohort.templates.prereading_quiz ? `Download every mandatory file, then complete the ${cohort.templates.prereading_quiz.question_count}-question pre-reading quiz (deadline ${cohort.prereading_deadline}).` : 'Download every mandatory file and confirm review.'} />
             <Rule icon="clipboard" title="Pre-test" on={Boolean(cohort.templates.pre_test)} text={cohort.templates.pre_test ? `${cohort.templates.pre_test.name}${rules.lock_pretest_on_day1 ? ' · closes when Day 1 starts' : ''}` : 'Not configured'} />
             <Rule icon="calendar" title="Attendance" on text={`At least ${rules.min_attendance_pct}% of training days (present or late, verified).`} />
             <Rule

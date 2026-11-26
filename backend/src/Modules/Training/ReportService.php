@@ -30,7 +30,7 @@ final class ReportService extends BaseService
         $cohorts = new CohortService($this->db, $this->access, $this->audit, $this->events);
         $data = $cohorts->buildProgress($cohort);
 
-        $headers = ['Learner ID', 'Name', 'Sex', 'Job title', 'School', 'District', 'Status', 'Pre-reading'];
+        $headers = ['Learner ID', 'Name', 'Sex', 'Job title', 'School', 'District', 'Status', 'Pre-reading', 'Materials downloaded', 'Pre-reading quiz %'];
 
         foreach ($data['days'] as $day) {
             $headers[] = 'Day ' . $day['day_number'] . ' (' . $day['session_date'] . ')';
@@ -57,6 +57,8 @@ final class ReportService extends BaseService
                 $learner['district_name'],
                 self::STATUS_LABELS[$learner['ledger']['status']] ?? $learner['ledger']['status'],
                 $this->stateLabel($m['prereading']['state']),
+                ($m['prereading']['mandatory_opened'] ?? 0) . '/' . ($m['prereading']['mandatory_total'] ?? 0),
+                $m['prereading']['quiz_score'] ?? null,
             ];
 
             foreach ($data['days'] as $day) {

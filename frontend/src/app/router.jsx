@@ -13,7 +13,45 @@ import { EmptyState, Loading } from '../shared/ui/index.jsx';
  * The legacy SCHISS health pages under features/publicTraining and features/admin are hidden
  * for the MVP (not routed) but kept in the codebase.
  */
-const named = (loader, name) => lazy(() => loader().then((module) => ({ default: module[name] })));
+/*
+ * After a new deployment the hashed chunk files change, so a tab still running the previous
+ * version cannot load the old chunks ("Failed to fetch dynamically imported module").
+ * When that happens, reload once to pick up the new version instead of showing an error.
+ */
+const RELOAD_KEY = 'hl-chunk-reload';
+
+function loadChunk(loader) {
+  return loader()
+    .then((module) => {
+      try {
+        window.sessionStorage.removeItem(RELOAD_KEY);
+      } catch {
+        /* storage unavailable */
+      }
+
+      return module;
+    })
+    .catch((error) => {
+      let alreadyReloaded = false;
+
+      try {
+        alreadyReloaded = window.sessionStorage.getItem(RELOAD_KEY) === '1';
+        window.sessionStorage.setItem(RELOAD_KEY, '1');
+      } catch {
+        /* storage unavailable */
+      }
+
+      if (!alreadyReloaded) {
+        window.location.reload();
+
+        return new Promise(() => {});
+      }
+
+      throw error;
+    });
+}
+
+const named = (loader, name) => lazy(() => loadChunk(loader).then((module) => ({ default: module[name] })));
 
 const LoginPage = named(() => import('../features/auth/LoginPage.jsx'), 'LoginPage');
 const WorkspaceLayout = named(() => import('../features/workspace/WorkspaceLayout.jsx'), 'WorkspaceLayout');
@@ -39,6 +77,9 @@ const PortalEvaluationPage = named(() => import('../features/portal/PortalEvalua
 const PortalCertificatePage = named(() => import('../features/portal/PortalMiscPages.jsx'), 'PortalCertificatePage');
 const PortalCheckInPage = named(() => import('../features/portal/PortalMiscPages.jsx'), 'PortalCheckInPage');
 const VerifyPage = named(() => import('../features/portal/PortalMiscPages.jsx'), 'VerifyPage');
+const RegisterPage = named(() => import('../features/register/RegisterPage.jsx'), 'RegisterPage');
+const RegistrationStatusPage = named(() => import('../features/register/RegisterPage.jsx'), 'RegistrationStatusPage');
+const RegistrationsPage = named(() => import('../features/registrations/RegistrationsPage.jsx'), 'RegistrationsPage');
 
 const page = (element) => <Suspense fallback={<Loading />}>{element}</Suspense>;
 
@@ -82,6 +123,7 @@ export const router = createBrowserRouter([
           { path: 'cohorts/new', element: page(<CohortFormPage />) },
           { path: 'cohorts/:id', element: page(<CohortDetailPage />) },
           { path: 'cohorts/:id/edit', element: page(<CohortFormPage />) },
+          { path: 'registrations', element: page(<RegistrationsPage />) },
           { path: 'learners', element: page(<LearnersPage />) },
           { path: 'learners/:id', element: page(<LearnerProfilePage />) },
           { path: 'assessments', element: page(<AssessmentLibraryPage />) },
@@ -107,6 +149,8 @@ export const router = createBrowserRouter([
           { path: 'training/:id/certificate', element: page(<PortalCertificatePage />) },
         ],
       },
+      { path: '/register', element: page(<RegisterPage />) },
+      { path: '/register/status', element: page(<RegistrationStatusPage />) },
       { path: '/verify', element: page(<VerifyPage />) },
       { path: '/verify/:serial', element: page(<VerifyPage />) },
       { path: '*', element: <NotFound /> },

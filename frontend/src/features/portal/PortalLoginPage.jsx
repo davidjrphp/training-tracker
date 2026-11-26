@@ -96,6 +96,8 @@ export function PortalLoginPage() {
       </div>
 
       <p className="center small muted">
+        New here? <Link to="/register">Register for a training</Link> · <Link to="/register/status">Check my registration</Link>
+        <br />
         Are you a coordinator or facilitator? <Link to="/login">Staff sign in</Link>
       </p>
     </PortalShell>

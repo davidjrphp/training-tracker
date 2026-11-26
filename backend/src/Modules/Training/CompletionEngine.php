@@ -153,6 +153,16 @@ final class CompletionEngine
              GROUP BY ral.training_registration_id',
             $cohortId
         );
+        $mandatoryOpens = $this->groupCount(
+            'SELECT ral.training_registration_id AS reg_id, COUNT(*) AS total
+             FROM resource_access_logs ral
+             INNER JOIN cohort_resources cr ON cr.id = ral.resource_id
+             WHERE cr.training_event_id = :id AND cr.is_mandatory = 1
+             GROUP BY ral.training_registration_id',
+            $cohortId
+        );
+        $mandatoryTotal = count(array_filter($resources, static fn (array $r): bool => (int) $r['is_mandatory'] === 1));
+        $hasQuiz = ($cohort['prereading_quiz_template_id'] ?? null) !== null;
 
         $attendance = [];
 
@@ -181,7 +191,7 @@ final class CompletionEngine
              FROM assessment_attempts
              WHERE training_event_id = :id
                AND training_registration_id IS NOT NULL
-               AND stage IN ('pre', 'post')
+               AND stage IN ('pre', 'post', 'prereading')
                AND status = 'submitted'
                AND deleted_at IS NULL
              ORDER BY attempt_number",
@@ -231,15 +241,28 @@ final class CompletionEngine
             $withdrawn = $registration['registration_status'] === 'cancelled';
 
             // Pre-reading -------------------------------------------------------
+            // Learners download every mandatory item, then confirm by submitting the short
+            // pre-reading quiz (completion confirms, whatever the score). Cohorts without a quiz
+            // fall back to the "I confirm I have reviewed" acknowledgement.
             $opened = $opens[$regId] ?? 0;
-            $acknowledged = $registration['prereading_acknowledged_at'] !== null;
+            $mandatoryOpened = min($mandatoryTotal, $mandatoryOpens[$regId] ?? 0);
+            $downloadsDone = $mandatoryOpened >= $mandatoryTotal;
+            $quizAttempt = $attempts[$regId]['prereading'][0] ?? null;
+            $acknowledged = $registration['prereading_acknowledged_at'] !== null || $quizAttempt !== null;
             $prereadingDone = ! $prereadingRequired || $acknowledged;
             $prereading = [
                 'required' => $prereadingRequired,
                 'state' => $resourceCount === 0 ? 'not_required' : ($acknowledged ? 'done' : 'pending'),
-                'acknowledged_at' => $registration['prereading_acknowledged_at'],
+                'acknowledged_at' => $registration['prereading_acknowledged_at'] ?? ($quizAttempt['submitted_at'] ?? null),
                 'opened' => $opened,
                 'total' => $resourceCount,
+                'mandatory_opened' => $mandatoryOpened,
+                'mandatory_total' => $mandatoryTotal,
+                'quiz_state' => ! $hasQuiz || $resourceCount === 0
+                    ? 'not_configured'
+                    : ($quizAttempt !== null ? 'done' : (! $cohortOpen || $withdrawn ? 'locked' : ($downloadsDone ? 'available' : 'locked'))),
+                'quiz_score' => $quizAttempt !== null ? (float) $quizAttempt['percentage_score'] : null,
+                'quiz_submitted_at' => $quizAttempt['submitted_at'] ?? null,
             ];
 
             // Attendance --------------------------------------------------------

@@ -7,10 +7,11 @@
 
 | # | Document | In the system |
 |---|----------|---------------|
-| 1 | [Participant registration form](01-registration-form.md) (paper back-up) | Cohort → *Learners & progress* → **Enrol learners** → *Register a new learner* |
+| 1 | [Participant registration form](01-registration-form.md) (paper back-up) | Learners register themselves at `/register`; a facilitator confirms. For paper forms, a coordinator uses Cohort → *Learners & progress* → **Enrol learners** |
 | 2 | [Pre-test with answer key](02-pre-test.md) | Template `shn_pre_test` (migration 019) |
 | 3 | [Post-test with answer key](03-post-test.md) | Template `shn_post_test` (migration 019) |
 | 4 | [Trainer & training evaluation forms](04-evaluation-forms.md) | Templates `hl_trainer_evaluation`, `hl_training_evaluation` |
+| 5 | [Pre-reading quiz with answer key](05-prereading-quiz.md) | Template `shn_prereading_quiz` (migration 020) |
 
 **Programme:** *School Health & Nutrition: Focal Point Teacher Training*. That is 5 days and 30 contact hours,
 for School Health Focal Point Teachers and other teachers responsible for school health.

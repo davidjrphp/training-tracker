@@ -83,6 +83,7 @@ if ($demoCohorts !== []) {
     $db->exec("DELETE FROM training_events WHERE id IN ({$in})");
 }
 
+$db->exec("DELETE FROM registration_requests WHERE nrc LIKE 'DEMO-%'");
 $db->exec("DELETE FROM participants WHERE nrc LIKE 'DEMO-%'");
 $db->exec("DELETE FROM user_remember_tokens WHERE user_id IN (SELECT id FROM (SELECT id FROM users WHERE email LIKE '%@demo.healthylearners.local') x)");
 $db->exec("UPDATE audit_logs SET actor_user_id = NULL WHERE actor_user_id IN (SELECT id FROM (SELECT id FROM users WHERE email LIKE '%@demo.healthylearners.local') x)");
@@ -131,6 +132,7 @@ $preTemplate = $template('shn_pre_test');
 $postTemplate = $template('shn_post_test');
 $trainerEvalTemplate = $template('hl_trainer_evaluation');
 $trainingEvalTemplate = $template('hl_training_evaluation');
+$quizTemplate = $template('shn_prereading_quiz') ?: null;
 $today = new DateTimeImmutable('today');
 
 /*
@@ -166,6 +168,8 @@ $preQuestions = $builder->gradingQuestions($preTemplate);
 $postQuestions = $builder->gradingQuestions($postTemplate);
 $trainerEvalQuestions = $builder->gradingQuestions($trainerEvalTemplate);
 $trainingEvalQuestions = $builder->gradingQuestions($trainingEvalTemplate);
+$quizQuestions = $quizTemplate ? $builder->gradingQuestions($quizTemplate) : [];
+$cohortIdsByProvince = [];
 
 /**
  * Builds an answer set with roughly $skill probability of answering each item correctly.
@@ -271,10 +275,10 @@ foreach ($cohortPlans as $planIndex => [$provinceName, $districtName, $offset, $
     $cohortId = $run(
         "INSERT INTO training_events (cohort_code, program_id, title, description, province_id, district_id, facility_id, venue_type, venue_name,
             training_level, start_date, end_date, daily_start_time, contact_hours, pre_test_template_id, post_test_template_id,
-            trainer_eval_template_id, training_eval_template_id, min_attendance_pct, pass_mark_pct, max_post_attempts,
+            trainer_eval_template_id, training_eval_template_id, prereading_quiz_template_id, published_at, min_attendance_pct, pass_mark_pct, max_post_attempts,
             test_time_limit_minutes, lock_pretest_on_day1, require_prereading, require_evaluations, self_checkin_enabled, status, created_by, updated_by)
          VALUES (:code, :program, :title, :description, :province, :district, :school, 'facility', :venue, 'other', :start, :end, '08:00:00', 30.0,
-            :pre, :post, :teval, :treval, 80, 75, 2, 30, 1, 1, 1, 1, :status, :coordinator, :coordinator)",
+            :pre, :post, :teval, :treval, :quiz, :published_at, 80, 75, 2, 30, 1, 1, 1, 1, :status, :coordinator, :coordinator)",
         [
             'code' => $code,
             'program' => $programId,
@@ -290,6 +294,8 @@ foreach ($cohortPlans as $planIndex => [$provinceName, $districtName, $offset, $
             'post' => $postTemplate,
             'teval' => $trainerEvalTemplate,
             'treval' => $trainingEvalTemplate,
+            'quiz' => $quizTemplate,
+            'published_at' => $status === 'draft' ? null : min($start->modify('-21 days')->format('Y-m-d') . ' 09:00:00', date('Y-m-d H:i:s', strtotime('-1 day'))),
             'status' => $status,
             'coordinator' => $coordinatorId,
         ]
@@ -397,8 +403,26 @@ foreach ($cohortPlans as $planIndex => [$provinceName, $districtName, $offset, $
             }
 
             if ($chance(0.92)) {
+                $quizAt = $start->modify('-' . mt_rand(2, 9) . ' days')->format('Y-m-d') . ' 20:15:00';
+
+                if ($quizAt > date('Y-m-d H:i:s')) {
+                    $quizAt = date('Y-m-d H:i:s', strtotime('-' . mt_rand(1, 72) . ' hours'));
+                }
+
+                // Pre-reading is confirmed by completing the short pre-reading quiz.
+                if ($quizTemplate) {
+                    $quizAttemptId = $insertAttempt([
+                        'template_id' => $quizTemplate, 'stage' => 'prereading', 'participant_id' => $participantId, 'training_event_id' => $cohortId,
+                        'training_registration_id' => $registrationId, 'attempt_number' => 1, 'province_id' => $province['id'],
+                        'submitted_at' => $quizAt, 'duration_seconds' => mt_rand(120, 420),
+                    ]);
+                    $quizScore = $storeAnswers($quizAttemptId, $quizQuestions, $answerTest($quizQuestions, 0.55 + mt_rand(0, 40) / 100));
+                    $db->prepare("UPDATE assessment_attempts SET total_score = :t, percentage_score = :p, outcome = 'prereading_confirmed' WHERE id = :id")
+                        ->execute(['t' => $quizScore['total'], 'p' => $quizScore['pct'], 'id' => $quizAttemptId]);
+                }
+
                 $db->prepare('UPDATE training_registrations SET prereading_acknowledged_at = :at WHERE id = :id')
-                    ->execute(['at' => $start->modify('-1 day')->format('Y-m-d') . ' 19:30:00', 'id' => $registrationId]);
+                    ->execute(['at' => $quizAt, 'id' => $registrationId]);
             }
         }
 
@@ -548,7 +572,45 @@ foreach ($cohortPlans as $planIndex => [$provinceName, $districtName, $offset, $
             ->execute(['pin' => '246810', 'exp' => $todayStr . ' 23:59:59', 'c' => $cohortId, 'd' => $todayStr]);
     }
 
+    $cohortIdsByProvince[$provinceName] = $cohortId;
     $say(sprintf('  %s  %-58s %-9s %2d learners', $code, $title, $status, $size));
+}
+
+// ---------------------------------------------------------------------------
+// 2b. Self-registrations awaiting facilitator confirmation (upcoming Western cohort)
+// ---------------------------------------------------------------------------
+if (isset($cohortIdsByProvince['Western'])) {
+    $westernSchools = $all(
+        "SELECT f.id, f.district_id, d.province_id FROM facilities f INNER JOIN districts d ON d.id = f.district_id
+         INNER JOIN provinces p ON p.id = d.province_id WHERE p.name = 'Western' AND f.deleted_at IS NULL"
+    );
+
+    foreach ([['Lubasi', 'Inonge', 'female'], ['Mubita', 'Kalaluka', 'male'], ['Namakau', 'Mwiya', 'female'], ['Sitali', 'Nyambe', 'male'], ['Mutinta', 'Sikota', 'female']] as $index => [$first, $last, $sex]) {
+        $school = $westernSchools[$index % max(1, count($westernSchools))];
+        $run(
+            "INSERT INTO registration_requests (reference_code, training_event_id, first_name, last_name, sex, nrc, phone, email, job_title,
+                highest_education, experience_band, school_id, district_id, province_id, registration_details, status, consent_given_at, created_at)
+             VALUES (:ref, :cohort, :first, :last, :sex, :nrc, :phone, :email, 'School Health Focal Point Teacher', 'Diploma', '2 - 5 years',
+                :school, :district, :province, :details, 'pending', NOW(), :created)",
+            [
+                'ref' => sprintf('HL-REG-DEMO%02d', $index + 1),
+                'cohort' => $cohortIdsByProvince['Western'],
+                'first' => $first,
+                'last' => $last,
+                'sex' => $sex,
+                'nrc' => sprintf('DEMO-%06d/%02d/1', 900000 + $index, mt_rand(10, 99)),
+                'phone' => '097' . mt_rand(1000000, 9999999),
+                'email' => $index % 2 === 0 ? strtolower($first . '.' . $last) . '@example.org' : null,
+                'school' => $school['id'],
+                'district' => $school['district_id'],
+                'province' => $school['province_id'],
+                'details' => json_encode(['previous_shn_training' => 'no', 'school_has_health_club' => $index % 2 ? 'yes' : 'no', 'school_feeding_programme' => 'yes', 'grades_taught' => 'Grades 5-7']),
+                'created' => date('Y-m-d H:i:s', strtotime('-' . (5 - $index) . ' hours')),
+            ]
+        );
+    }
+
+    $say('  5 self-registrations awaiting confirmation for the Western cohort');
 }
 
 // ---------------------------------------------------------------------------

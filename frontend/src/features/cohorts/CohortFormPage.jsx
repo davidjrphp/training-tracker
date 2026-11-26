@@ -38,6 +38,8 @@ const DEFAULTS = {
   post_test_template_id: '',
   trainer_eval_template_id: '',
   training_eval_template_id: '',
+  prereading_quiz_template_id: '',
+  self_registration_open: true,
   min_attendance_pct: 80,
   pass_mark_pct: 75,
   max_post_attempts: 2,
@@ -121,6 +123,8 @@ export function CohortFormPage() {
       post_test_template_id: c.templates.post_test?.id ? String(c.templates.post_test.id) : '',
       trainer_eval_template_id: c.templates.trainer_eval?.id ? String(c.templates.trainer_eval.id) : '',
       training_eval_template_id: c.templates.training_eval?.id ? String(c.templates.training_eval.id) : '',
+      prereading_quiz_template_id: c.templates.prereading_quiz?.id ? String(c.templates.prereading_quiz.id) : '',
+      self_registration_open: c.rules.self_registration_open,
       min_attendance_pct: c.rules.min_attendance_pct,
       pass_mark_pct: c.rules.pass_mark_pct,
       max_post_attempts: c.rules.max_post_attempts,
@@ -133,7 +137,7 @@ export function CohortFormPage() {
   }, [editing, existing.data]);
 
   const templatesByKind = useMemo(() => {
-    const groups = { knowledge_test: [], trainer_evaluation: [], training_evaluation: [] };
+    const groups = { knowledge_test: [], prereading_quiz: [], trainer_evaluation: [], training_evaluation: [] };
     (lookups?.templates ?? []).forEach((template) => groups[template.kind]?.push({ value: String(template.id), label: `${template.name} (${template.question_count} questions)` }));
 
     return groups;
@@ -156,6 +160,7 @@ export function CohortFormPage() {
       post_test_template_id: pick('knowledge_test', 'shn_post_test'),
       trainer_eval_template_id: pick('trainer_evaluation', 'hl_trainer_evaluation'),
       training_eval_template_id: pick('training_evaluation', 'hl_training_evaluation'),
+      prereading_quiz_template_id: pick('prereading_quiz', 'shn_prereading_quiz'),
     }));
   }, [editing, lookups, form.program_id]);
 
@@ -391,6 +396,7 @@ export function CohortFormPage() {
               <SelectInput label="Post-test" value={form.post_test_template_id} onChange={set('post_test_template_id')} error={errors.post_test_template_id} placeholder="No post-test" options={templatesByKind.knowledge_test} />
               <SelectInput label="Trainer evaluation" value={form.trainer_eval_template_id} onChange={set('trainer_eval_template_id')} placeholder="None" options={templatesByKind.trainer_evaluation} />
               <SelectInput label="Training evaluation" value={form.training_eval_template_id} onChange={set('training_eval_template_id')} placeholder="None" options={templatesByKind.training_evaluation} />
+              <SelectInput className="span-2" label="Pre-reading quiz" value={form.prereading_quiz_template_id} onChange={set('prereading_quiz_template_id')} error={errors.prereading_quiz_template_id} placeholder="No quiz (learners tick a confirmation instead)" options={templatesByKind.prereading_quiz} hint="A short quiz learners take after downloading the pre-reading. Completing it confirms their reading; scores are visible to staff." />
             </div>
             <p className="small muted" style={{ marginTop: 12 }}>
               Knowledge gain = post-test % − pre-test %. Use the same test for both to measure gain on identical items, or parallel forms to reduce recall.
@@ -408,6 +414,7 @@ export function CohortFormPage() {
               <Switch label="Require pre-reading acknowledgement" description="Learners must open each mandatory item and confirm they reviewed it." checked={form.require_prereading} onChange={set('require_prereading')} />
               <Switch label="Lock pre-test when Day 1 begins" description="Keeps the baseline clean - the pre-test closes once instruction starts." checked={form.lock_pretest_on_day1} onChange={set('lock_pretest_on_day1')} />
               <Switch label="Require both evaluations" description="Trainer and training evaluations unlock after the post-test is passed." checked={form.require_evaluations} onChange={set('require_evaluations')} />
+              <Switch label="Open for self-registration" description="Once published, teachers in this province can register themselves; facilitators confirm each one." checked={form.self_registration_open} onChange={set('self_registration_open')} />
               <Switch label="Allow learner self check-in" description="Facilitators display a daily PIN / QR code; check-ins await verification." checked={form.self_checkin_enabled} onChange={set('self_checkin_enabled')} />
             </div>
           </Card>
